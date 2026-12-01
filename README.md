@@ -82,7 +82,21 @@ A unique index on `(game_id, number)` is a second safety net.
 (`POST /lease`), renew it every ~30 s (`PUT /lease`), release it after uploading
 (`DELETE /lease`). Leases expire on their own if the app crashes.
 
-## Running it
+## Running the server with Docker (recommended)
+
+```bash
+cp .env.example .env          # then fill in the secrets: openssl rand -hex 32
+docker compose up -d --build  # builds the server image, starts server + Postgres
+docker compose logs -f server # watch it start (Ctrl+C stops watching, not the server)
+```
+
+- `docker-compose.yml`: Postgres (only reachable by the server) + the server on port 4000
+- `server/Dockerfile`: the server image (production install, runs as a non-root user)
+- Data lives in two Docker volumes, `db-data` and `save-data`, which survive rebuilds
+- `scripts/backup.sh`: database dump + saves into `./backups` (keeps 14; add an off-site copy)
+- Update after pulling new code: `git pull && docker compose up -d --build`
+
+## Running it without Docker
 
 You need Node 20+ and Postgres.
 
@@ -134,6 +148,8 @@ All routes start with `/api`. Sync routes need `Authorization: Bearer <token>` a
 ## Not built yet
 
 - Web dashboard: Settings and an account-wide History page
-- Desktop app: automatic game detection and "learn a new game" mode
+- Switch from `npm run db:sync` to Sequelize migrations before real users
 - S3 storage driver (replace `services/storageService.js`)
-- Sequelize migrations (for now `npm run db:sync` creates tables)
+- Sequelize migrations (for now `npm run db:sync` creates tables). If you created
+  your tables before Dec 1 2026, run this once so removing a device works:
+  `ALTER TABLE save_versions ALTER COLUMN device_id DROP NOT NULL;`

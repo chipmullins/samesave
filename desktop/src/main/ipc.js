@@ -7,7 +7,7 @@
 const path = require('path');
 const { ipcMain, dialog, shell } = require('electron');
 
-function registerIpc({ engine, settings, api, updater, getWindow, getState }) {
+function registerIpc({ engine, settings, api, updater, detection, getWindow, getState }) {
   const gameIds = () => new Set(engine.games.map((g) => g.id));
   const requireGame = (gameId) => {
     if (typeof gameId !== 'string' || !gameIds().has(gameId)) throw new Error('Unknown game');
@@ -78,6 +78,33 @@ function registerIpc({ engine, settings, api, updater, getWindow, getState }) {
     await engine.resolveConflict(requireGame(gameId), keep);
     return getState();
   });
+
+  // ----- detection -----
+  ipcMain.handle('detect:scan', async () => { await detection.scan(); return getState(); });
+
+  ipcMain.handle('detect:add', async (_e, keys) => {
+    if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string')) throw new Error('Nothing to add');
+    await detection.addGames(keys);
+    return getState();
+  });
+
+  ipcMain.handle('learn:start', async (_e, gameName) => {
+    const result = await dialog.showOpenDialog(getWindow(), {
+      title: 'Choose the game you want SameSave to learn',
+      properties: ['openFile'],
+      filters: process.platform === 'win32' ? [{ name: 'Programs', extensions: ['exe'] }] : [],
+    });
+    if (result.canceled || !result.filePaths[0]) return getState();
+    detection.startLearning(result.filePaths[0], typeof gameName === 'string' ? gameName.slice(0, 120) : undefined);
+    return getState();
+  });
+
+  ipcMain.handle('learn:confirm', async (_e, { folder, name }) => {
+    await detection.confirmLearned(String(folder), typeof name === 'string' ? name.trim().slice(0, 120) : undefined);
+    return getState();
+  });
+
+  ipcMain.handle('learn:cancel', () => { detection.cancelLearning(); return getState(); });
 
   ipcMain.handle('update:install', () => { updater.install(); return getState(); });
 }

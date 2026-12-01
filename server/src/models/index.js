@@ -18,7 +18,8 @@ Game.belongsTo(User, { foreignKey: 'userId' });
 
 Game.hasMany(SaveVersion, { as: 'versions', foreignKey: { name: 'gameId', allowNull: false }, onDelete: 'CASCADE' });
 SaveVersion.belongsTo(Game, { foreignKey: 'gameId' });
-SaveVersion.belongsTo(Device, { foreignKey: { name: 'deviceId', allowNull: false } });
+// If a device is removed, its versions stay in history ("Removed device").
+SaveVersion.belongsTo(Device, { foreignKey: { name: 'deviceId', allowNull: true }, onDelete: 'SET NULL' });
 // constraints: false avoids a circular foreign key (games -> versions -> games).
 Game.belongsTo(SaveVersion, { as: 'head', foreignKey: 'headVersionId', constraints: false });
 

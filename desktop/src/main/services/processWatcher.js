@@ -59,15 +59,18 @@ class ProcessWatcher extends EventEmitter {
   }
 
   start() {
-    if (this.timer) return;
+    if (this.active) return;
+    this.active = true;
     const loop = async () => {
       await this.tick();
-      this.timer = setTimeout(loop, this.intervalMs);
+      // stop() may have been called while tick() was running: don't reschedule.
+      if (this.active) this.timer = setTimeout(loop, this.intervalMs);
     };
     loop();
   }
 
   stop() {
+    this.active = false;
     clearTimeout(this.timer);
     this.timer = null;
   }

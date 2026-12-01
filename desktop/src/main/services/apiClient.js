@@ -44,6 +44,7 @@ class ApiClient {
 
   // Games and sync
   listGames() { return this.request('GET', '/games'); }
+  addGame(name, manifestKey) { return this.request('POST', '/games', manifestKey ? { name, manifestKey } : { name }); }
   syncState(gameId) { return this.request('GET', `/games/${gameId}/sync-state`); }
   listVersions(gameId) { return this.request('GET', `/games/${gameId}/versions`); }
   setBase(gameId, versionId) { return this.request('PUT', `/games/${gameId}/base`, { versionId }); }

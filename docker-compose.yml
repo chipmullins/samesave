@@ -1,0 +1,42 @@
+# Runs the SameSave server and its database together:   docker compose up -d
+# Settings come from the .env file next to this one (copy .env.example).
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped          # comes back after a reboot or crash
+    environment:
+      POSTGRES_USER: samesave
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: samesave
+    volumes:
+      - db-data:/var/lib/postgresql/data   # the database survives container rebuilds
+    # No "ports:" on purpose: only the server container can reach the database,
+    # nothing on your network can.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U samesave -d samesave"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  server:
+    build: ./server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy   # wait until Postgres is actually ready
+    environment:
+      DATABASE_URL: postgres://samesave:${POSTGRES_PASSWORD}@db:5432/samesave
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      STORAGE_SECRET: ${STORAGE_SECRET:?Set STORAGE_SECRET in .env}
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+      PORT: 4000
+      STORAGE_DIR: /app/storage-data
+    volumes:
+      - save-data:/app/storage-data  # uploaded save zips survive rebuilds
+    ports:
+      - "${SERVER_PORT:-4000}:4000"  # your computer's port : the container's port
+
+volumes:
+  db-data:
+  save-data:

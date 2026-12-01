@@ -164,6 +164,17 @@ describe('leases', () => {
   });
 });
 
+describe('removing a device', () => {
+  test('keeps the versions it uploaded in history', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const before = (await api.get(`/api/games/${gameId}/versions`).set(auth)).body.versions.length;
+    await api.delete(`/api/devices/${laptop.id}`).set(auth).expect(204);
+    const after = (await api.get(`/api/games/${gameId}/versions`).set(auth)).body.versions;
+    expect(after.length).toBe(before);
+    expect(after.some((v) => v.deviceId === null)).toBe(true);
+  });
+});
+
 describe('ownership', () => {
   test("another user can't see or touch your games", async () => {
     const other = await api.post('/api/auth/register').send({ email: 'other@example.com', password: 'another-pass' }).expect(201);

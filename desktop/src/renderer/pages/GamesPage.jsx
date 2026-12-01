@@ -6,9 +6,13 @@ import Icon from '../components/Icon.jsx';
 import GameRow from '../components/GameRow.jsx';
 import ConflictDialog from '../components/ConflictDialog.jsx';
 import UpdateBanner from '../components/UpdateBanner.jsx';
+import DetectedGames from './DetectedGames.jsx';
 
 export default function GamesPage({ state }) {
   const [laterIds, setLaterIds] = useState([]); // conflicts the user put off this session
+  const [tab, setTab] = useState('games');
+  const detection = state.detection || { results: [] };
+  const readyCount = detection.results.filter((r) => r.status === 'ready' && !r.setUpHere).length;
   const conflict = state.conflicts.find((c) => !laterIds.includes(c.gameId));
   const notSetUp = state.games.filter((g) => !g.saveFolder).length;
 
@@ -29,9 +33,19 @@ export default function GamesPage({ state }) {
         </div>
       </header>
 
+      <nav className="tabs" aria-label="Sections">
+        <button type="button" className={`tab ${tab === 'games' ? 'is-on' : ''}`} aria-current={tab === 'games' ? 'page' : undefined} onClick={() => setTab('games')}>
+          Your games
+        </button>
+        <button type="button" className={`tab ${tab === 'detected' ? 'is-on' : ''}`} aria-current={tab === 'detected' ? 'page' : undefined} onClick={() => setTab('detected')}>
+          Detected games{readyCount > 0 && <span className="badge">{readyCount}</span>}
+        </button>
+      </nav>
+
       <main className="main">
         <UpdateBanner update={state.update} />
 
+        {tab === 'detected' ? <DetectedGames detection={detection} /> : (<>
         <div className="page-head">
           <h1>Your games</h1>
           <span className="muted">
@@ -43,13 +57,14 @@ export default function GamesPage({ state }) {
         {state.games.length === 0 ? (
           <div className="empty">
             <h2>No games yet</h2>
-            <p className="muted">Add games on the SameSave website, then choose their save folders here. Automatic game detection is coming next.</p>
+            <p className="muted">Open <button type="button" className="link-btn" onClick={() => setTab('detected')}>Detected games</button> to add the games installed on this PC in one click.</p>
           </div>
         ) : (
           <ul className="games">
             {state.games.map((g) => <GameRow key={g.id} game={g} />)}
           </ul>
         )}
+        </>)}
       </main>
 
       <footer className="foot muted small">

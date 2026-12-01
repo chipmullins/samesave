@@ -22,6 +22,7 @@ desktop/
 │   │       ├── apiClient.js       talks to the server
 │   │       ├── settingsStore.js   remembers folders and sign-in (token encrypted)
 │   │       ├── processWatcher.js  notices games starting and stopping
+│   │       ├── detection/         finds games and their save folders (see below)
 │   │       ├── zipService.js      whole-folder zip / unzip
 │   │       ├── folderSwap.js      replaces a save folder safely, with rollback
 │   │       └── localBackups.js    zips the current save before any replace
@@ -48,9 +49,41 @@ npm run dev          # builds the UI and opens the app
 npm test             # two-PC sync tests (needs Postgres, like the server tests)
 ```
 
-To set up a game: choose its **save folder** and its **program** (the .exe).
-The folder is what gets synced; the program name is how SameSave notices
-you started and closed the game. Automatic detection is the next milestone.
+Most games set themselves up: open **Detected games** and click **Add** (or
+**Add all**). For anything else, choose its **save folder** and its **program**
+by hand on **Your games**, or use **learn mode**. The folder is what gets synced;
+the program name is how SameSave notices you started and closed the game.
+
+## Automatic game detection (`src/main/services/detection/`)
+
+1. **Find installed games** from the launchers' own files:
+   `steam.js` (library folders + app manifests, via `vdf.js`), `epic.js`
+   (.item manifests), `gog.js` (Windows registry).
+2. **Look up where each saves** in the Ludusavi Manifest (`manifestIndex.js`):
+   ~25,000 games, matched by Steam/GOG id, then name, then install folder.
+   `manifestStore.js` downloads it to the user's PC weekly and indexes it in a
+   worker thread so the app never freezes.
+3. **Find the real folder** (`resolvePaths.js`): fills placeholders like
+   `<winDocuments>` for this OS (also OneDrive Documents, and inside Proton
+   prefixes on Linux / Steam Deck), and expands wildcards.
+4. **Pick one safe folder** (`chooseFolder.js`):
+   - several locations -> the folder they share (Crysis: SaveGames + Profiles -> CrysisRemastered)
+   - generic names like "SaveGames" or "Profiles" widen to the game's folder
+   - never AppData, Documents, Steam itself, or a whole install folder
+   - over 1 GB -> flagged, not synced
+5. **Guess the program** (`guessExe.js`): launcher info, then the database,
+   then the biggest .exe that isn't an uninstaller or redistributable.
+6. **Learn mode** (`learnMode.js`) for unknown games: snapshot the usual save
+   locations, you play once, it ranks the folders that changed (ignoring
+   caches, logs and Windows itself), and you confirm.
+
+SameSave scans at startup and daily, and notifies you once about new games.
+A game added on one PC links up on your other PCs (same key, e.g. `steam:367520`),
+so there are no duplicates.
+
+**Licensing:** the save-location data is CC BY-NC-SA 3.0. Each copy downloads it
+directly and the app shows the credit. Fine for a free app; if SameSave ever
+charges, get permission or build your own database first.
 
 ## How syncing behaves
 
@@ -104,6 +137,6 @@ Wired in from day one with `electron-updater`.
 
 ## Not built yet
 
-- Automatic game detection (launcher libraries + save-path database)
-- "Learn a new game" mode
+- Xbox / Game Pass games (locked-down save folders; they mostly sync via Xbox already)
+- Games that save to the Windows registry
 - Steam launch-option wrapper for syncing right before launch

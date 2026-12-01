@@ -7,6 +7,8 @@ const SettingsStore = require('./services/settingsStore');
 const { ApiClient } = require('./services/apiClient');
 const { ProcessWatcher } = require('./services/processWatcher');
 const SyncEngine = require('./services/syncEngine');
+const DetectionService = require('./services/detection/detectionService');
+const { ManifestStore } = require('./services/detection/manifestStore');
 const Updater = require('./updater');
 const { createTray } = require('./tray');
 const { showWindow, getWindow, sendToWindow } = require('./windows');
@@ -45,9 +47,20 @@ async function start() {
     backupsDir: path.join(dataDir, 'backups'),
   });
   const updater = new Updater({ engine });
+  const detection = new DetectionService({
+    api,
+    settings,
+    engine,
+    manifestStore: new ManifestStore({ dir: path.join(dataDir, 'save-database') }),
+  });
 
   // One snapshot of everything the window shows.
-  const getState = () => ({ ...engine.snapshot(), update: updater.state, appVersion: app.getVersion() });
+  const getState = () => ({
+    ...engine.snapshot(),
+    detection: detection.snapshot(),
+    update: updater.state,
+    appVersion: app.getVersion(),
+  });
 
   const tray = createTray({
     onOpen: showWindow,
@@ -65,11 +78,28 @@ async function start() {
   };
   engine.on('change', push);
   updater.on('change', push);
+  detection.on('change', push);
   engine.on('notify', ({ title, body }) => {
     if (Notification.isSupported()) new Notification({ title, body, icon: path.join(__dirname, 'assets', 'icon.png') }).show();
   });
 
-  registerIpc({ engine, settings, api, updater, getWindow, getState });
+  registerIpc({ engine, settings, api, updater, detection, getWindow, getState });
+
+  // Look for games at startup, and once a day. Tell the user about new ones (once each).
+  const scanForGames = async () => {
+    if (!engine.isSignedIn()) return;
+    await detection.scan();
+    const fresh = detection.newReadyGames();
+    if (fresh.length && Notification.isSupported()) {
+      const names = fresh.slice(0, 2).map((g) => g.name).join(' and ');
+      new Notification({
+        title: fresh.length === 1 ? `Found ${names}` : `Found ${fresh.length} games to sync`,
+        body: fresh.length > 2 ? `${names} and more. Open SameSave to add them.` : 'Open SameSave to add them in one click.',
+        icon: path.join(__dirname, 'assets', 'icon.png'),
+      }).on('click', showWindow).show();
+    }
+  };
+  setInterval(scanForGames, 24 * 60 * 60 * 1000);
 
   // After sleep, re-check right away: another PC may have played meanwhile.
   powerMonitor.on('resume', () => engine.refresh().catch(() => {}));
@@ -88,7 +118,9 @@ async function start() {
   if (!process.argv.includes('--hidden')) showWindow();
 
   if (engine.isSignedIn()) {
-    engine.start().catch(() => engine.changed());
+    engine.start().catch(() => engine.changed()).then(scanForGames);
   }
+  // First sign-in on this PC: scan right after.
+  engine.on('signed-in', scanForGames);
   updater.start();
 }

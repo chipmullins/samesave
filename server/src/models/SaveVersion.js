@@ -7,6 +7,7 @@ const SaveVersion = sequelize.define('SaveVersion', {
   id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
   number: { type: DataTypes.INTEGER, allowNull: false }, // shown as "Version 42"
   parentId: { type: DataTypes.UUID }, // the version this one was based on
+  deviceId: { type: DataTypes.UUID, allowNull: true }, // who uploaded it (null once that device is removed)
   contentHash: { type: DataTypes.STRING(64), allowNull: false }, // sha256 of the folder contents
   storageKey: { type: DataTypes.STRING, allowNull: false }, // where the zip lives
   sizeBytes: { type: DataTypes.BIGINT, allowNull: false },

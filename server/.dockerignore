@@ -1,0 +1,8 @@
+# Never copy these into the image: secrets, local data, and things the
+# image builds for itself.
+node_modules
+.env
+storage-data
+tests
+coverage
+npm-debug.log

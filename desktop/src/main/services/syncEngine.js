@@ -57,6 +57,7 @@ class SyncEngine extends EventEmitter {
     this.settings.set({ email });
     await this.ensureDevice();
     await this.start();
+    this.emit('signed-in');
   }
 
   signOut() {
@@ -383,6 +384,7 @@ class SyncEngine extends EventEmitter {
         return {
           id: g.id,
           name: g.name,
+          manifestKey: g.manifestKey || null,
           saveFolder: local.saveFolder || null,
           exeName: local.exeName || null,
           head: g.head,

@@ -16,6 +16,12 @@ contextBridge.exposeInMainWorld('samesave', {
   resolveConflict: (gameId, keep) => ipcRenderer.invoke('conflict:resolve', { gameId, keep }),
   installUpdate: () => ipcRenderer.invoke('update:install'),
 
+  scanForGames: () => ipcRenderer.invoke('detect:scan'),
+  addDetected: (keys) => ipcRenderer.invoke('detect:add', keys),
+  startLearning: (gameName) => ipcRenderer.invoke('learn:start', gameName),
+  confirmLearned: (folder, name) => ipcRenderer.invoke('learn:confirm', { folder, name }),
+  cancelLearning: () => ipcRenderer.invoke('learn:cancel'),
+
   // Subscribe to live updates. Returns a function that unsubscribes.
   onState: (callback) => {
     const listener = (_event, state) => callback(state);
