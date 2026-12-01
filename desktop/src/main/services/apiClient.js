@@ -39,6 +39,7 @@ class ApiClient {
 
   // Account and device
   login(email, password) { return this.request('POST', '/auth/login', { email, password }); }
+  register(email, password) { return this.request('POST', '/auth/register', { email, password }); }
   registerDevice(name, platform) { return this.request('POST', '/devices', { name, platform }); }
   listDevices() { return this.request('GET', '/devices'); }
 

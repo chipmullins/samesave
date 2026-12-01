@@ -54,6 +54,7 @@ class Updater extends EventEmitter {
   }
 
   check() {
+    if (!app.isPackaged) return; // nothing to check while developing
     autoUpdater.checkForUpdates().catch((err) => this.set({ state: 'error', error: err.message }));
   }
 

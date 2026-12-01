@@ -22,3 +22,22 @@ export function tileColor(name) {
   for (const ch of name) n = (n * 31 + ch.codePointAt(0)) >>> 0;
   return TILE_COLORS[n % TILE_COLORS.length];
 }
+
+export function timeAgo(d) {
+  if (!d) return 'never';
+  const s = Math.round((Date.now() - new Date(d).getTime()) / 1000);
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const days = Math.round(h / 24);
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  return new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+// Errors from the background process arrive with a technical prefix.
+export function cleanError(err) {
+  return String(err && err.message ? err.message : err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}

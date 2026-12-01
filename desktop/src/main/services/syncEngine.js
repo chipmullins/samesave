@@ -53,6 +53,16 @@ class SyncEngine extends EventEmitter {
 
   async signIn(email, password) {
     const { token } = await this.api.login(email, password);
+    await this.finishSignIn(email, token);
+  }
+
+  // Create the account, then continue exactly like signing in.
+  async signUp(email, password) {
+    const { token } = await this.api.register(email, password);
+    await this.finishSignIn(email, token);
+  }
+
+  async finishSignIn(email, token) {
     this.settings.setToken(token);
     this.settings.set({ email });
     await this.ensureDevice();
@@ -385,6 +395,8 @@ class SyncEngine extends EventEmitter {
           id: g.id,
           name: g.name,
           manifestKey: g.manifestKey || null,
+          headDeviceName: g.head ? this.deviceName(g.head.deviceId) : null,
+          playingOnName: g.playingOn && g.playingOn !== this.settings.get('deviceId') ? this.deviceName(g.playingOn) : null,
           saveFolder: local.saveFolder || null,
           exeName: local.exeName || null,
           head: g.head,
@@ -393,6 +405,14 @@ class SyncEngine extends EventEmitter {
         };
       }),
       conflicts: Object.values(this.conflicts),
+      devices: this.devices.map((d) => ({
+        id: d.id,
+        name: d.name,
+        platform: d.platform,
+        lastSeenAt: d.lastSeenAt,
+        isThis: d.id === this.settings.get('deviceId'),
+        online: d.id === this.settings.get('deviceId') || (d.lastSeenAt && Date.now() - new Date(d.lastSeenAt).getTime() < 5 * 60 * 1000),
+      })),
     };
   }
 }

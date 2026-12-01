@@ -1,5 +1,15 @@
 // Shows only when an update has downloaded and is ready to install.
 export default function UpdateBanner({ update }) {
+  if (update && update.state === 'downloading') {
+    return (
+      <div className="banner quiet" role="status">
+        <span className="grow">
+          <strong>Downloading SameSave {update.version}</strong>
+          <span className="muted small">{update.percent || 0}% · it installs the next time SameSave restarts</span>
+        </span>
+      </div>
+    );
+  }
   if (!update || update.state !== 'ready') return null;
   return (
     <div className="banner" role="status">

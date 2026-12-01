@@ -9,7 +9,7 @@ let win = null;
 function createWindow() {
   win = new BrowserWindow({
     width: 980,
-    height: 680,
+    height: 740,
     minWidth: 720,
     minHeight: 520,
     show: false, // shown once the page has drawn, so there's no white flash
@@ -17,6 +17,13 @@ function createWindow() {
     title: 'SameSave',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     autoHideMenuBar: true,
+    // Borderless: no separate title bar. The app's own dark top bar takes its
+    // place. Windows/Linux draw their min/max/close buttons over it in our
+    // colors; Mac shows its usual traffic lights, nudged to line up.
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 16, y: 13 } }
+      : { titleBarOverlay: { color: '#0e0f12', symbolColor: '#b4b9c4', height: 40 } }),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
       // Security: the page can't touch Node.js or the file system directly.

@@ -4,7 +4,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('samesave', {
   getState: () => ipcRenderer.invoke('state:get'),
+  platform: process.platform, // 'win32' | 'darwin' | 'linux': the window frame differs per OS
   signIn: (email, password, apiUrl) => ipcRenderer.invoke('auth:signIn', { email, password, apiUrl }),
+  signUp: (email, password, apiUrl) => ipcRenderer.invoke('auth:signUp', { email, password, apiUrl }),
   signOut: () => ipcRenderer.invoke('auth:signOut'),
   chooseFolder: (gameId) => ipcRenderer.invoke('game:chooseFolder', gameId),
   chooseExe: (gameId) => ipcRenderer.invoke('game:chooseExe', gameId),
@@ -15,9 +17,13 @@ contextBridge.exposeInMainWorld('samesave', {
   restore: (gameId, versionId) => ipcRenderer.invoke('game:restore', { gameId, versionId }),
   resolveConflict: (gameId, keep) => ipcRenderer.invoke('conflict:resolve', { gameId, keep }),
   installUpdate: () => ipcRenderer.invoke('update:install'),
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setLaunchAtLogin: (on) => ipcRenderer.invoke('settings:launchAtLogin', on),
 
   scanForGames: () => ipcRenderer.invoke('detect:scan'),
   addDetected: (keys) => ipcRenderer.invoke('detect:add', keys),
+  hideDetected: (key, hidden) => ipcRenderer.invoke('detect:hide', { key, hidden }),
   startLearning: (gameName) => ipcRenderer.invoke('learn:start', gameName),
   confirmLearned: (folder, name) => ipcRenderer.invoke('learn:confirm', { folder, name }),
   cancelLearning: () => ipcRenderer.invoke('learn:cancel'),

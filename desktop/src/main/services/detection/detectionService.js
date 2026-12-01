@@ -13,8 +13,9 @@ const { systemEnv } = require('./resolvePaths');
 const { LearnSession } = require('./learnMode');
 
 class DetectionService extends EventEmitter {
-  constructor({ api, settings, engine, manifestStore, env = systemEnv(), detect = detectGames }) {
+  constructor({ api, settings, engine, manifestStore, onlineGames = null, env = systemEnv(), detect = detectGames }) {
     super();
+    this.onlineGames = onlineGames;
     this.api = api;
     this.settings = settings;
     this.engine = engine;
@@ -34,7 +35,8 @@ class DetectionService extends EventEmitter {
       const game = games.find((g) => g.manifestKey === r.key)
         || games.find((g) => !g.manifestKey && g.name.toLowerCase() === r.name.toLowerCase());
       const setUpHere = Boolean(game && this.settings.gameSettings(game.id).saveFolder);
-      return { ...r, gameId: game ? game.id : null, inLibrary: Boolean(game), setUpHere };
+      const hidden = (this.settings.get('hiddenDetections') || []).includes(r.key);
+      return { ...r, gameId: game ? game.id : null, inLibrary: Boolean(game), setUpHere, hidden };
     });
     return { ...this.state, results };
   }
@@ -46,9 +48,44 @@ class DetectionService extends EventEmitter {
       const index = await this.manifestStore.get({ force: forceDatabase });
       const results = await this.detect({ index, env: this.env });
       this.set({ scanning: false, scannedAt: new Date().toISOString(), results });
+      // Show results right away; label online-only games in the background.
+      this.labelOnlineGames().catch(() => {});
     } catch (err) {
       this.set({ scanning: false, error: err.message });
     }
+    return this.snapshot();
+  }
+
+  // Steam games we couldn't find saves for: ask Steam if they're online-only.
+  // Games with a save folder found are left alone (some MMOs keep settings
+  // people may still want to sync).
+  async labelOnlineGames() {
+    if (!this.onlineGames) return;
+    const relabelable = ['no_save_yet', 'unknown', 'in_install_dir', 'too_big'];
+    const appId = (r) => r.key.split(':')[1];
+    const candidates = this.state.results.filter((r) => r.store === 'steam' && relabelable.includes(r.status));
+    if (candidates.length === 0) return;
+    const apply = (labels) => this.set({
+      results: this.state.results.map((r) => (r.store === 'steam' && relabelable.includes(r.status) && labels[appId(r)]
+        ? { ...r, status: 'online_only' } : r)),
+    });
+    // 1. Answers we already know: show them right away.
+    const known = {};
+    for (const r of candidates) {
+      const hit = this.onlineGames.known && this.onlineGames.known(appId(r));
+      if (hit) known[appId(r)] = hit.onlineOnly;
+    }
+    if (Object.values(known).some(Boolean)) apply(known);
+    // 2. Ask Steam about the rest (slowly, in the background).
+    apply(await this.onlineGames.classify(candidates.map(appId)));
+  }
+
+  // "Hide" / "Show" on a detected game. Remembered across scans.
+  setHidden(key, hidden) {
+    const list = new Set(this.settings.get('hiddenDetections') || []);
+    if (hidden) list.add(key); else list.delete(key);
+    this.settings.set({ hiddenDetections: [...list] });
+    this.emit('change');
     return this.snapshot();
   }
 

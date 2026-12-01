@@ -5,7 +5,7 @@
 // Everything coming from the page is checked first. If the page were ever
 // tricked into running bad code, it still can't do more than these allow.
 const path = require('path');
-const { ipcMain, dialog, shell } = require('electron');
+const { ipcMain, dialog, shell, app } = require('electron');
 
 function registerIpc({ engine, settings, api, updater, detection, getWindow, getState }) {
   const gameIds = () => new Set(engine.games.map((g) => g.id));
@@ -16,16 +16,26 @@ function registerIpc({ engine, settings, api, updater, detection, getWindow, get
 
   ipcMain.handle('state:get', () => getState());
 
-  ipcMain.handle('auth:signIn', async (_e, { email, password, apiUrl }) => {
+  // Sign in and create-account share the same checks.
+  const authHandler = (action) => async (_e, { email, password, apiUrl }) => {
     if (typeof email !== 'string' || typeof password !== 'string') throw new Error('Enter your email and password');
     if (apiUrl) {
-      const url = new URL(apiUrl); // throws on nonsense
+      let url;
+      try { url = new URL(apiUrl); } catch { throw new Error('That server address is not valid'); }
       if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Server address must start with http:// or https://');
       settings.set({ apiUrl: url.origin });
     }
-    await engine.signIn(email.trim().toLowerCase(), password);
+    try {
+      await engine[action](email.trim().toLowerCase(), password);
+    } catch (err) {
+      // The server explains bad input in a details list; show the first reason.
+      const reason = err.details && err.details[0] && err.details[0].message;
+      throw new Error(reason || err.message);
+    }
     return getState();
-  });
+  };
+  ipcMain.handle('auth:signIn', authHandler('signIn'));
+  ipcMain.handle('auth:signUp', authHandler('signUp'));
 
   ipcMain.handle('auth:signOut', () => { engine.signOut(); return getState(); });
 
@@ -88,6 +98,12 @@ function registerIpc({ engine, settings, api, updater, detection, getWindow, get
     return getState();
   });
 
+  ipcMain.handle('detect:hide', (_e, { key, hidden }) => {
+    if (typeof key !== 'string') throw new Error('Unknown game');
+    detection.setHidden(key, Boolean(hidden));
+    return getState();
+  });
+
   ipcMain.handle('learn:start', async (_e, gameName) => {
     const result = await dialog.showOpenDialog(getWindow(), {
       title: 'Choose the game you want SameSave to learn',
@@ -105,6 +121,18 @@ function registerIpc({ engine, settings, api, updater, detection, getWindow, get
   });
 
   ipcMain.handle('learn:cancel', () => { detection.cancelLearning(); return getState(); });
+
+  // ----- settings -----
+  ipcMain.handle('settings:get', () => ({
+    launchAtLogin: app.getLoginItemSettings().openAtLogin,
+    apiUrl: settings.get('apiUrl'),
+    deviceId: settings.get('deviceId'),
+  }));
+  ipcMain.handle('settings:launchAtLogin', (_e, on) => {
+    app.setLoginItemSettings({ openAtLogin: Boolean(on), args: ['--hidden'] });
+    return app.getLoginItemSettings().openAtLogin;
+  });
+  ipcMain.handle('update:check', () => { updater.check(); return getState(); });
 
   ipcMain.handle('update:install', () => { updater.install(); return getState(); });
 }

@@ -1,7 +1,8 @@
 // SameSave's background process: starts once, lives in the tray, and owns
 // the sync engine. The window comes and goes; this keeps running.
 const path = require('path');
-const { app, Notification, safeStorage, powerMonitor } = require('electron');
+const { app, Notification, safeStorage, powerMonitor, protocol, net } = require('electron');
+const { pathToFileURL } = require('url');
 
 const SettingsStore = require('./services/settingsStore');
 const { ApiClient } = require('./services/apiClient');
@@ -9,6 +10,12 @@ const { ProcessWatcher } = require('./services/processWatcher');
 const SyncEngine = require('./services/syncEngine');
 const DetectionService = require('./services/detection/detectionService');
 const { ManifestStore } = require('./services/detection/manifestStore');
+const { CoverArt } = require('./services/coverArt');
+const { OnlineGames } = require('./services/detection/onlineGames');
+
+// samesave-art://cover/<steam app id> serves cover images to the window.
+// Must be declared before the app is ready.
+protocol.registerSchemesAsPrivileged([{ scheme: 'samesave-art', privileges: { standard: true, secure: true } }]);
 const Updater = require('./updater');
 const { createTray } = require('./tray');
 const { showWindow, getWindow, sendToWindow } = require('./windows');
@@ -52,6 +59,7 @@ async function start() {
     settings,
     engine,
     manifestStore: new ManifestStore({ dir: path.join(dataDir, 'save-database') }),
+    onlineGames: new OnlineGames({ dir: path.join(dataDir, 'save-database') }),
   });
 
   // One snapshot of everything the window shows.
@@ -81,6 +89,15 @@ async function start() {
   detection.on('change', push);
   engine.on('notify', ({ title, body }) => {
     if (Notification.isSupported()) new Notification({ title, body, icon: path.join(__dirname, 'assets', 'icon.png') }).show();
+  });
+
+  // Cover art: only ever returns an image from Steam's cache, for a numeric app id.
+  const covers = new CoverArt();
+  protocol.handle('samesave-art', async (request) => {
+    const appId = new URL(request.url).pathname.replace(/^\//, '');
+    const file = await covers.find(appId);
+    if (!file) return new Response(null, { status: 404 });
+    return net.fetch(pathToFileURL(file).toString());
   });
 
   registerIpc({ engine, settings, api, updater, detection, getWindow, getState });

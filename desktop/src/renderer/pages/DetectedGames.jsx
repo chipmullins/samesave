@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import Icon from '../components/Icon.jsx';
 import LearnCard from '../components/LearnCard.jsx';
-import { formatBytes, initials, tileColor } from '../utils/format.js';
+import GameCover from '../components/GameCover.jsx';
+import { formatBytes } from '../utils/format.js';
 
 const STORE = { steam: 'Steam', epic: 'Epic', gog: 'GOG' };
 const FILTERS = [
@@ -10,6 +11,8 @@ const FILTERS = [
   { id: 'ready', label: 'Ready to add' },
   { id: 'steam_cloud', label: 'Already on Steam Cloud' },
   { id: 'hand', label: 'Needs a hand' },
+  { id: 'online_only', label: 'Online games' },
+  { id: 'hidden', label: 'Hidden' },
 ];
 const NEEDS_HAND = ['unknown', 'no_save_yet', 'in_install_dir', 'too_big'];
 const clean = (err) => err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -23,6 +26,7 @@ function statusFor(r) {
     case 'unknown': return { kind: 'hand', text: 'Save location unknown' };
     case 'in_install_dir': return { kind: 'hand', text: 'Saves inside the game folder' };
     case 'too_big': return { kind: 'hand', text: `Save folder is ${formatBytes(r.sizeBytes)}, too big to sync` };
+    case 'online_only': return { kind: 'online', text: "Online game: progress is saved on the game's servers" };
     default: return { kind: 'hand', text: r.status };
   }
 }
@@ -33,9 +37,17 @@ export default function DetectedGames({ detection }) {
   const [error, setError] = useState('');
   const results = detection.results;
 
-  const matches = (r, f) => f === 'all' || (f === 'hand' ? NEEDS_HAND.includes(r.status) : r.status === f);
+  // Hidden games only show under "Hidden". Online-only games stay out of
+  // "All" so they don't clutter it; they have their own filter.
+  const matches = (r, f) => {
+    if (f === 'hidden') return r.hidden;
+    if (r.hidden) return false;
+    if (f === 'all') return r.status !== 'online_only';
+    return f === 'hand' ? NEEDS_HAND.includes(r.status) : r.status === f;
+  };
   const visible = results.filter((r) => matches(r, filter));
-  const readyKeys = results.filter((r) => r.status === 'ready' && !r.setUpHere).map((r) => r.key);
+  const readyKeys = results.filter((r) => r.status === 'ready' && !r.setUpHere && !r.hidden).map((r) => r.key);
+  const shown = results.filter((r) => matches(r, 'all')).length;
 
   async function add(keys) {
     setError('');
@@ -53,7 +65,7 @@ export default function DetectedGames({ detection }) {
     <div className="detected">
       <div className="page-head row">
         <div>
-          <h1>{detection.scannedAt ? `Found ${results.length} ${results.length === 1 ? 'game' : 'games'} on this PC` : 'Looking for games…'}</h1>
+          <h1>{detection.scannedAt ? `Found ${shown} ${shown === 1 ? 'game' : 'games'} on this PC` : 'Looking for games…'}</h1>
           <span className="muted">Scanned your Steam, Epic and GOG libraries{detection.scanning && '. Scanning now…'}</span>
         </div>
         <div className="row-actions">
@@ -70,7 +82,7 @@ export default function DetectedGames({ detection }) {
       {error && <p className="form-error" role="alert">{error}</p>}
 
       <div className="filters" role="group" aria-label="Filter">
-        {FILTERS.map((f) => (
+        {FILTERS.filter((f) => !['online_only', 'hidden'].includes(f.id) || results.some((r) => matches(r, f.id))).map((f) => (
           <button key={f.id} type="button" aria-pressed={filter === f.id} className={`pill ${filter === f.id ? 'is-on' : ''}`} onClick={() => setFilter(f.id)}>
             {f.label}<span className="count">{results.filter((r) => matches(r, f.id)).length}</span>
           </button>
@@ -85,7 +97,7 @@ export default function DetectedGames({ detection }) {
           const busy = adding.includes(r.key);
           return (
             <li key={r.key} className="found-row">
-              <span className="tile" style={{ background: tileColor(r.name) }}>{initials(r.name)}</span>
+              <GameCover name={r.name} gameKey={r.key} variant="thumb" />
               <span className="found-info">
                 <span className="found-title">
                   <span className="game-name">{r.name}</span>
@@ -112,6 +124,13 @@ export default function DetectedGames({ detection }) {
                   </span>
                 )}
                 {s.kind === 'hand' && <span className="hand-note">{s.text}</span>}
+                {s.kind === 'online' && <span className="online-note">{s.text}</span>}
+                {!r.setUpHere && (
+                  <button type="button" className="link-btn quiet" onClick={() => window.samesave.hideDetected(r.key, !r.hidden)}
+                    aria-label={`${r.hidden ? 'Show' : 'Hide'} ${r.name}`}>
+                    {r.hidden ? 'Show' : 'Hide'}
+                  </button>
+                )}
               </span>
             </li>
           );

@@ -1,4 +1,4 @@
-// Turns the engine's state name into a colored label.
+// Turns the engine's state into the colored pill from the mockup.
 const LABELS = {
   synced: ['Synced', 'green'],
   playing: ['Playing now', 'amber'],
@@ -11,8 +11,13 @@ const LABELS = {
   error: ['Problem', 'red'],
 };
 
-export default function StatusChip({ state }) {
-  const [label, color] = LABELS[state] || [state, 'gray'];
+export function statusLabel(game) {
+  if (game.playingOnName && game.state !== 'playing') return [`Playing on ${game.playingOnName}`, 'amber'];
+  return LABELS[game.state] || [game.state, 'gray'];
+}
+
+export default function StatusChip({ game }) {
+  const [label, color] = statusLabel(game);
   return (
     <span className={`chip chip-${color}`}>
       <span className="chip-dot" />{label}
