@@ -1,0 +1,20 @@
+{
+  "name": "samesave-shared",
+  "version": "1.0.0",
+  "description": "Sync logic shared by the SameSave desktop app and server",
+  "main": "src/index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "jest"
+  },
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "jest": "^30.5.2"
+  },
+  "jest": {
+    "testEnvironment": "node"
+  }
+}

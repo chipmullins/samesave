@@ -1,0 +1,62 @@
+# How the installers are built. Run: npm run dist:win (on Windows) or npm run dist:linux
+appId: dev.samesave.app
+productName: SameSave
+copyright: Copyright © 2026 Chip Mullins
+
+directories:
+  output: release          # installers land here
+  buildResources: build    # icon.png lives here (not shipped inside the app)
+
+# Lean: ship ONLY what runs. No tests, no React source, no configs.
+files:
+  - package.json
+  - src/main/**
+  - src/preload/**
+  - dist/renderer/**
+  - "!**/*.map"
+asar: true                 # packs the app into one archive file (faster installs, tidier folder)
+compression: maximum
+electronLanguages: [en-US] # drop Chromium's ~50 other UI languages (saves tens of MB installed)
+
+# ---------- Windows ----------
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  # Code signing removes the SmartScreen warning. Add once you have a certificate:
+  # azureSignOptions: (Microsoft Trusted Signing) or certificateFile / certificatePassword
+
+nsis:
+  oneClick: true                 # no wizard: double-click, it installs, it opens
+  perMachine: false              # installs for the current user only: no admin prompt
+  allowElevation: false
+  runAfterFinish: true
+  createDesktopShortcut: false   # it's a tray app; Start menu entry is enough
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false  # keep settings and local backups if someone reinstalls
+  differentialPackage: true      # makes the .blockmap so updates download only what changed
+  artifactName: SameSave-Setup-${version}.${ext}
+
+# ---------- Linux / Steam Deck ----------
+linux:
+  target: [AppImage]
+  icon: build/icon.png
+  category: Utility
+  artifactName: SameSave-${version}.${ext}
+
+# ---------- Mac (auto-update needs a signed app: Apple Developer account) ----------
+mac:
+  target: [dmg, zip]           # the zip is what auto-update downloads on Mac
+  icon: build/icon.png
+  category: public.app-category.utilities
+
+# ---------- Over-the-air updates ----------
+# "npm run release" uploads installers + latest.yml here; installed copies check it.
+# Create a PUBLIC repo just for releases (your code can stay private), then set
+# a GH_TOKEN environment variable with permission to publish releases there.
+publish:
+  provider: github
+  owner: YOUR-GITHUB-USERNAME
+  repo: samesave-releases
+  releaseType: release

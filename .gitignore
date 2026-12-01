@@ -1,0 +1,7 @@
+node_modules/
+.env
+storage-data/
+coverage/
+.DS_Store
+dist/
+release/

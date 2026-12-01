@@ -1,0 +1,8 @@
+.login { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.login-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 10px; padding: 32px;
+  border-radius: 20px; background: var(--surface); border: 1px solid var(--border); }
+.login-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; font: 700 22px var(--font-display); }
+.login-card h1 { font-size: 28px; }
+.login-card > p { margin: 0 0 12px; }
+.login-card form { display: flex; flex-direction: column; gap: 16px; }
+.login-switch { margin: 8px 0 0; text-align: center; color: var(--muted); }

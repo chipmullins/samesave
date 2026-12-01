@@ -1,0 +1,38 @@
+{
+  "name": "samesave-desktop",
+  "version": "0.1.0",
+  "description": "SameSave desktop app: finds, watches and syncs your game saves",
+  "main": "src/main/index.js",
+  "scripts": {
+    "dev": "vite build --config vite.config.mjs && electron .",
+    "dev:ui": "vite --config vite.config.mjs",
+    "build:ui": "vite build --config vite.config.mjs",
+    "test": "jest --runInBand",
+    "dist": "npm run build:ui && electron-builder",
+    "dist:win": "npm run build:ui && electron-builder --win",
+    "dist:linux": "npm run build:ui && electron-builder --linux",
+    "release": "npm run build:ui && electron-builder --publish always"
+  },
+  "author": "Chip Mullins",
+  "dependencies": {
+    "adm-zip": "^0.6.1",
+    "electron-updater": "^6.8.11",
+    "samesave-shared": "file:../shared"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "jest": "^30.5.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.0"
+  },
+  "productName": "SameSave",
+  "jest": {
+    "testEnvironment": "node",
+    "testTimeout": 30000
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

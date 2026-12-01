@@ -1,0 +1,85 @@
+// The bridge between the window (React) and the background process.
+// The page calls window.samesave.something(); preload forwards it here;
+// these handlers do the real work and return plain data.
+//
+// Everything coming from the page is checked first. If the page were ever
+// tricked into running bad code, it still can't do more than these allow.
+const path = require('path');
+const { ipcMain, dialog, shell } = require('electron');
+
+function registerIpc({ engine, settings, api, updater, getWindow, getState }) {
+  const gameIds = () => new Set(engine.games.map((g) => g.id));
+  const requireGame = (gameId) => {
+    if (typeof gameId !== 'string' || !gameIds().has(gameId)) throw new Error('Unknown game');
+    return gameId;
+  };
+
+  ipcMain.handle('state:get', () => getState());
+
+  ipcMain.handle('auth:signIn', async (_e, { email, password, apiUrl }) => {
+    if (typeof email !== 'string' || typeof password !== 'string') throw new Error('Enter your email and password');
+    if (apiUrl) {
+      const url = new URL(apiUrl); // throws on nonsense
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Server address must start with http:// or https://');
+      settings.set({ apiUrl: url.origin });
+    }
+    await engine.signIn(email.trim().toLowerCase(), password);
+    return getState();
+  });
+
+  ipcMain.handle('auth:signOut', () => { engine.signOut(); return getState(); });
+
+  ipcMain.handle('game:chooseFolder', async (_e, gameId) => {
+    requireGame(gameId);
+    const result = await dialog.showOpenDialog(getWindow(), {
+      title: 'Choose the save folder',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (result.canceled || !result.filePaths[0]) return getState();
+    settings.setGameSettings(gameId, { saveFolder: result.filePaths[0] });
+    engine.syncNow(gameId);
+    return getState();
+  });
+
+  ipcMain.handle('game:chooseExe', async (_e, gameId) => {
+    requireGame(gameId);
+    const result = await dialog.showOpenDialog(getWindow(), {
+      title: "Choose the game's program",
+      properties: ['openFile'],
+      filters: process.platform === 'win32' ? [{ name: 'Programs', extensions: ['exe'] }] : [],
+    });
+    if (result.canceled || !result.filePaths[0]) return getState();
+    // Only the file name matters: that's what shows up in the process list.
+    settings.setGameSettings(gameId, { exeName: path.basename(result.filePaths[0]) });
+    engine.rewatch();
+    return getState();
+  });
+
+  ipcMain.handle('game:openFolder', (_e, gameId) => {
+    const { saveFolder } = settings.gameSettings(requireGame(gameId));
+    if (saveFolder) shell.openPath(saveFolder);
+  });
+
+  ipcMain.handle('game:syncNow', async (_e, gameId) => { await engine.syncNow(requireGame(gameId)); return getState(); });
+  ipcMain.handle('games:syncAll', async () => { await engine.refresh(); return getState(); });
+
+  ipcMain.handle('game:versions', async (_e, gameId) => {
+    const { versions } = await api.listVersions(requireGame(gameId));
+    return versions.map((v) => ({ ...v, deviceName: engine.deviceName(v.deviceId) }));
+  });
+
+  ipcMain.handle('game:restore', async (_e, { gameId, versionId }) => {
+    await engine.restoreVersion(requireGame(gameId), String(versionId));
+    return getState();
+  });
+
+  ipcMain.handle('conflict:resolve', async (_e, { gameId, keep }) => {
+    if (!['local', 'cloud'].includes(keep)) throw new Error('Choose which save to keep');
+    await engine.resolveConflict(requireGame(gameId), keep);
+    return getState();
+  });
+
+  ipcMain.handle('update:install', () => { updater.install(); return getState(); });
+}
+
+module.exports = { registerIpc };
