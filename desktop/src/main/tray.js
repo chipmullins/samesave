@@ -1,11 +1,11 @@
 // The icon by the clock (Windows) or in the menu bar (Mac). It's how you
 // reach SameSave while the window is closed.
 const path = require('path');
-const { Tray, Menu, nativeImage, app } = require('electron');
+const { Tray, Menu, nativeImage } = require('electron');
 
 let tray = null;
 
-function createTray({ onOpen, onSyncAll, onInstallUpdate, onToggleLaunchAtLogin, onQuit }) {
+function createTray({ onOpen, onSyncAll, onInstallUpdate, onToggleLaunchAtLogin, isLaunchAtLogin, onQuit }) {
   // Mac menu bars want a black "template" icon that adapts to light/dark mode.
   const file = process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png';
   const image = nativeImage.createFromPath(path.join(__dirname, 'assets', file));
@@ -28,7 +28,7 @@ function createTray({ onOpen, onSyncAll, onInstallUpdate, onToggleLaunchAtLogin,
       {
         label: 'Start with my computer',
         type: 'checkbox',
-        checked: app.getLoginItemSettings().openAtLogin,
+        checked: isLaunchAtLogin(),
         click: (item) => onToggleLaunchAtLogin(item.checked),
       },
       { label: 'Quit SameSave', click: onQuit },

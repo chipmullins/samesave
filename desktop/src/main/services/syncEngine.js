@@ -62,19 +62,28 @@ class SyncEngine extends EventEmitter {
     await this.finishSignIn(email, token);
   }
 
-  async finishSignIn(email, token) {
-    this.settings.setToken(token);
-    this.settings.set({ email });
-    await this.ensureDevice();
+  // Signing in gives an ACCOUNT token. The app uses it once, to register this
+  // PC (or find it again), and then swaps it for this PC's own DEVICE token.
+  // Removing this PC on any other device revokes that token on the server.
+  async finishSignIn(email, accountToken) {
+    this.settings.setToken(accountToken);
+    this.settings.set({ email, tokenKind: null, signedOutReason: null });
+    try {
+      await this.ensureDevice();
+    } catch (err) {
+      this.signOut();
+      throw err;
+    }
     await this.start();
     this.emit('signed-in');
   }
 
-  signOut() {
+  signOut(reason = null) {
     this.stop();
     this.settings.setToken(null);
-    this.settings.set({ email: null });
+    this.settings.set({ email: null, tokenKind: null, signedOutReason: reason });
     this.games = [];
+    this.devices = [];
     this.status = {};
     this.conflicts = {};
     this.changed();
@@ -82,23 +91,66 @@ class SyncEngine extends EventEmitter {
 
   isSignedIn() { return Boolean(this.settings.getToken()); }
 
-  // Register this computer once. If it was removed on the website, register again.
+  // Register this computer once and keep its device token. Signing in again
+  // on the same PC reuses its device, so its sync history carries on.
+  // Needs the account token from signing in.
   async ensureDevice() {
     const known = this.settings.get('deviceId');
     if (known) {
       const { devices } = await this.api.listDevices();
-      if (devices.some((d) => d.id === known)) return known;
+      if (devices.some((d) => d.id === known)) {
+        const { token } = await this.api.deviceToken(known);
+        this.useDeviceToken(token);
+        return known;
+      }
     }
     const name = os.hostname().replace(/\.local$/, '').slice(0, 60) || 'My computer';
-    const { device } = await this.api.registerDevice(name, PLATFORMS[process.platform] || 'linux');
+    const { device, token } = await this.api.registerDevice(name, PLATFORMS[process.platform] || 'linux');
     this.settings.set({ deviceId: device.id });
+    this.useDeviceToken(token);
     return device.id;
+  }
+
+  useDeviceToken(token) {
+    this.settings.setToken(token);
+    this.settings.set({ tokenKind: 'device' });
+  }
+
+  // Copies installed before device tokens still hold an account token.
+  // Swap it once; if the server can't be reached, try again next start.
+  async upgradeToken() {
+    if (this.settings.get('tokenKind') === 'device') return;
+    try { await this.ensureDevice(); } catch (err) { if (err.status === 401) this.handleAuthError(err); }
+  }
+
+  // Any 401 means this PC is no longer signed in. Say why on the sign-in screen.
+  handleAuthError(err) {
+    if (err.message === 'This device was signed out') {
+      // This PC was removed from the account: the next sign-in registers it fresh.
+      this.settings.set({ deviceId: null });
+      return this.signOut('remote');
+    }
+    return this.signOut('expired');
+  }
+
+  // Sign out another PC (or this one) from this app.
+  async removeDevice(deviceId) {
+    await this.api.removeDevice(deviceId);
+    if (deviceId === this.settings.get('deviceId')) {
+      this.settings.set({ deviceId: null });
+      return this.signOut();
+    }
+    this.devices = this.devices.filter((d) => d.id !== deviceId);
+    this.changed();
+    return null;
   }
 
   // ---------- running ----------
 
   async start() {
     this.stop();
+    await this.upgradeToken();
+    if (!this.isSignedIn()) return;
     await this.refresh();
     this.watcher.start();
     const loop = async () => {
@@ -124,7 +176,7 @@ class SyncEngine extends EventEmitter {
       this.devices = devices;
       this.offline = false;
     } catch (err) {
-      if (err.status === 401) return this.signOut();
+      if (err.status === 401) return this.handleAuthError(err);
       this.offline = err.status === 0;
       this.changed();
       return;
@@ -383,6 +435,7 @@ class SyncEngine extends EventEmitter {
   snapshot() {
     return {
       signedIn: this.isSignedIn(),
+      signedOutReason: this.settings.get('signedOutReason'),
       email: this.settings.get('email'),
       apiUrl: this.settings.get('apiUrl'),
       offline: Boolean(this.offline),

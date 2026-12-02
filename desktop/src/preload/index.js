@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('samesave', {
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setLaunchAtLogin: (on) => ipcRenderer.invoke('settings:launchAtLogin', on),
+  removeDevice: (deviceId) => ipcRenderer.invoke('device:remove', deviceId),
+  uninstall: (removeData) => ipcRenderer.invoke('app:uninstall', { removeData }),
 
   scanForGames: () => ipcRenderer.invoke('detect:scan'),
   addDetected: (keys) => ipcRenderer.invoke('detect:add', keys),

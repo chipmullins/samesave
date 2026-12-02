@@ -10,6 +10,13 @@ function tokenFor(user) {
   return jwt.sign({ sub: user.id }, config.jwtSecret, { expiresIn: '30d' });
 }
 
+// A token for one PC. It doesn't expire on a timer: a tray app that signed
+// you out every 30 days would be annoying, and this one can be revoked any
+// time by removing the device.
+function deviceTokenFor(userId, deviceId) {
+  return jwt.sign({ sub: userId, did: deviceId }, config.jwtSecret);
+}
+
 async function register(req, res) {
   const { email, password } = req.body;
   const existing = await User.findOne({ where: { email } });
@@ -28,4 +35,4 @@ async function login(req, res) {
   res.json({ token: tokenFor(user), user: { id: user.id, email: user.email } });
 }
 
-module.exports = { register, login };
+module.exports = { register, login, deviceTokenFor };

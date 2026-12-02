@@ -42,7 +42,7 @@ it couldn't read your files.
 ## Running it
 
 ```bash
-# server must be running (see the main README)
+# server must be running (see docs/self-hosting.md or docs/development.md)
 cd desktop
 npm install
 npm run dev          # builds the UI and opens the app
@@ -117,7 +117,7 @@ Wired in from day one with `electron-updater`.
 **One-time setup**
 1. Create a **public** GitHub repo just for releases, e.g. `samesave-releases`.
    (Your code can stay in a private repo.)
-2. In `electron-builder.yml`, set `publish.owner` to your GitHub username.
+2. In `electron-builder.yml`, check `publish.owner` is your GitHub username (it is set to `chipmullins`; change it if you fork).
 3. Create a GitHub token that can publish releases, and set it as `GH_TOKEN`
    in your terminal.
 

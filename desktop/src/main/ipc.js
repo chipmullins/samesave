@@ -5,9 +5,9 @@
 // Everything coming from the page is checked first. If the page were ever
 // tricked into running bad code, it still can't do more than these allow.
 const path = require('path');
-const { ipcMain, dialog, shell, app } = require('electron');
+const { ipcMain, dialog, shell } = require('electron');
 
-function registerIpc({ engine, settings, api, updater, detection, getWindow, getState }) {
+function registerIpc({ engine, settings, api, updater, detection, startup, uninstaller, getWindow, getState }) {
   const gameIds = () => new Set(engine.games.map((g) => g.id));
   const requireGame = (gameId) => {
     if (typeof gameId !== 'string' || !gameIds().has(gameId)) throw new Error('Unknown game');
@@ -124,17 +124,25 @@ function registerIpc({ engine, settings, api, updater, detection, getWindow, get
 
   // ----- settings -----
   ipcMain.handle('settings:get', () => ({
-    launchAtLogin: app.getLoginItemSettings().openAtLogin,
+    launchAtLogin: startup.isEnabled(),
     apiUrl: settings.get('apiUrl'),
     deviceId: settings.get('deviceId'),
   }));
-  ipcMain.handle('settings:launchAtLogin', (_e, on) => {
-    app.setLoginItemSettings({ openAtLogin: Boolean(on), args: ['--hidden'] });
-    return app.getLoginItemSettings().openAtLogin;
-  });
+  ipcMain.handle('settings:launchAtLogin', (_e, on) => startup.setEnabled(Boolean(on)));
   ipcMain.handle('update:check', () => { updater.check(); return getState(); });
 
   ipcMain.handle('update:install', () => { updater.install(); return getState(); });
+
+  // ----- devices -----
+  // Signs a PC out of the account (another one, or this one).
+  ipcMain.handle('device:remove', async (_e, deviceId) => {
+    if (typeof deviceId !== 'string' || !engine.devices.some((d) => d.id === deviceId)) throw new Error('Unknown device');
+    await engine.removeDevice(deviceId);
+    return getState();
+  });
+
+  // ----- uninstall -----
+  ipcMain.handle('app:uninstall', (_e, options) => uninstaller.run({ removeData: Boolean(options && options.removeData) }));
 }
 
 module.exports = { registerIpc };

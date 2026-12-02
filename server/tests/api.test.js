@@ -175,6 +175,31 @@ describe('removing a device', () => {
   });
 });
 
+describe('signing a device out remotely', () => {
+  test("a removed PC's device token stops working, and it can't register itself again", async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const reg = await api.post('/api/devices').set(auth).send({ name: 'Couch PC', platform: 'linux' }).expect(201);
+    const couch = { Authorization: `Bearer ${reg.body.token}`, 'X-Device-Id': reg.body.device.id };
+    await api.get(`/api/games/${gameId}/sync-state`).set(couch).expect(200);
+
+    // A device token can act only as its own device, and can't mint new devices.
+    await api.get(`/api/games/${gameId}/sync-state`).set({ ...couch, 'X-Device-Id': desktop.id }).expect(403);
+    await api.post('/api/devices').set(couch).send({ name: 'Sneaky', platform: 'linux' }).expect(403);
+
+    // Sign it out from "another device" (the account token here).
+    await api.delete(`/api/devices/${reg.body.device.id}`).set(auth).expect(204);
+    const res = await api.get('/api/games').set(couch).expect(401);
+    expect(res.body.error).toBe('This device was signed out');
+  });
+
+  test('signing in again on a known PC gets a fresh device token for the same device', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const res = await api.post(`/api/devices/${desktop.id}/token`).set(auth).expect(200);
+    await api.get(`/api/games/${gameId}/sync-state`).set({ Authorization: `Bearer ${res.body.token}`, 'X-Device-Id': desktop.id }).expect(200);
+    await api.post('/api/devices/00000000-0000-4000-8000-000000000000/token').set(auth).expect(404);
+  });
+});
+
 describe('ownership', () => {
   test("another user can't see or touch your games", async () => {
     const other = await api.post('/api/auth/register').send({ email: 'other@example.com', password: 'another-pass' }).expect(201);

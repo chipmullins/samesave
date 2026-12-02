@@ -1,5 +1,6 @@
 // Account, server, startup and updates.
 import { useEffect, useState } from 'react';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
 
 const UPDATE_TEXT = {
   dev: 'Updates are switched off while developing. They work in the installed app.',
@@ -11,6 +12,8 @@ const UPDATE_TEXT = {
 
 export default function SettingsPage({ state }) {
   const [settings, setSettings] = useState(null);
+  const [uninstalling, setUninstalling] = useState(false);
+  const [removeData, setRemoveData] = useState(false);
 
   useEffect(() => { window.samesave.getSettings().then(setSettings); }, []);
 
@@ -65,6 +68,39 @@ export default function SettingsPage({ state }) {
             : <button type="button" className="btn btn-ghost" disabled={update.state === 'dev' || update.state === 'checking'} onClick={() => window.samesave.checkForUpdates()}>Check now</button>}
         </div>
       </section>
+
+      <section className="panel settings-group">
+        <h2>Uninstall</h2>
+        <div className="setting-row">
+          <span className="grow">
+            <span>Remove SameSave from this PC</span>
+            <span className="muted small">Your game saves stay where they are, and everything in the cloud stays in your account.</span>
+          </span>
+          <button type="button" className="btn btn-ghost" onClick={() => setUninstalling(true)}>Uninstall…</button>
+        </div>
+      </section>
+
+      {uninstalling && (
+        <ConfirmDialog
+          title="Uninstall SameSave?"
+          confirmLabel="Uninstall"
+          busyLabel="Uninstalling…"
+          onConfirm={() => window.samesave.uninstall(removeData)}
+          onClose={() => { setUninstalling(false); setRemoveData(false); }}
+        >
+          <ul className="plain-list">
+            <li><strong>Kept:</strong> your game saves on this PC, and every version in the cloud.</li>
+            <li><strong>Removed:</strong> the app, starting with your computer, and this PC from your account.</li>
+          </ul>
+          <label className="check-row">
+            <input type="checkbox" checked={removeData} onChange={(e) => setRemoveData(e.target.checked)} />
+            <span>
+              Also delete SameSave's settings and local backups on this PC
+              <span className="muted small">Leave this off if you might reinstall. Local backups are extra safety copies of your saves.</span>
+            </span>
+          </label>
+        </ConfirmDialog>
+      )}
 
       <p className="muted small">Save locations come from the Ludusavi Manifest, built from PCGamingWiki (CC BY-NC-SA 3.0). Cover art is read from your own Steam library on this PC.</p>
     </div>

@@ -13,6 +13,8 @@ const defaults = () => ({
   email: null,
   token: null, // stored encrypted
   deviceId: null,
+  tokenKind: null,       // 'device' once the app holds its own per-PC token
+  signedOutReason: null, // shown on the sign-in screen, e.g. signed out from another device
   games: {}, // { [gameId]: { saveFolder, exeName } }
 });
 

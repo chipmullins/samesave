@@ -1,155 +1,147 @@
-# SameSave
+<p align="center">
+  <img src="docs/logo.svg" width="96" alt="SameSave logo">
+</p>
 
-Sync game saves between your computers, for games that don't support Steam Cloud.
+<h1 align="center">SameSave</h1>
 
-## Project layout
+<p align="center">Keeps game saves in sync between my PCs, for games without Steam Cloud.</p>
 
-```
-samesave/
-├── frontend/            React web dashboard (Vite + React Router)
-│   └── src/
-│       ├── main.jsx         mounts the app
-│       ├── App.jsx          which page shows for which URL
-│       ├── api/client.js    every call to the server goes through here
-│       ├── context/         AuthContext: who is signed in
-│       ├── components/      reusable pieces: sidebar layout, game card, detail panel, dialog
-│       ├── pages/           one file per screen: Login, Library, Devices
-│       ├── utils/format.js  dates, file sizes, tile colors
-│       └── styles/          global.css (colors live in variables at the top)
-├── server/              Express API, organized as MVC
-│   ├── src/
-│   │   ├── index.js         starts the server
-│   │   ├── app.js           builds the Express app (tests import this)
-│   │   ├── config.js        all settings from .env, in one place
-│   │   ├── db.js            the Sequelize connection
-│   │   ├── models/          M: one file per database table
-│   │   ├── controllers/     C: handle a request, send a response
-│   │   ├── routes/          which URL goes to which controller
-│   │   ├── middleware/      runs before controllers: login check, validation, errors
-│   │   ├── services/        logic shared by controllers (version commits, leases, storage)
-│   │   ├── validators/      the shape every request body must have (zod)
-│   │   └── scripts/         one-off commands, like creating tables
-│   └── tests/
-├── desktop/             Electron app: tray, sync engine, installers, auto-updates
-│                        (see desktop/README.md)
-└── shared/              sync logic used by the desktop app
-    ├── src/
-    │   ├── hashFolder.js    fingerprints a whole save folder
-    │   ├── decide.js        the launch check: download, upload, or conflict?
-    │   └── waitForQuiet.js  waits for a game to finish writing its save
-    └── tests/
-```
+<p align="center">
+  <a href="#how-it-works"><b>How it works</b></a> ·
+  <a href="#run-it-yourself"><b>Run it yourself</b></a>
+</p>
 
-The "V" in MVC is the React app. This server only sends JSON.
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Steam%20Deck-1f6feb" alt="Platform: Windows, Linux, Steam Deck">
+  <img src="https://img.shields.io/badge/self--host-Docker-0db7ed" alt="Self-host with Docker">
+</p>
 
-## How a request flows
+## Why I built this
 
-`routes/gameRoutes.js` → `middleware/auth.js` (who are you, which device?) →
-`middleware/validate.js` (is the body valid?) → `controllers/versionController.js` →
-`services/versionService.js` (the actual work) → `models/` (the database).
+I'm a pretty big gamer, and I'm constantly switching which device I play on. Sometimes I'm at my desktop, and other times I want to lie in bed and play on my TV. I kept running into the same problem: games like Crysis Remastered don't support Steam Cloud. To pick up where I left off, I had to find the save folder, upload it to Google Drive, download it on the bedroom PC, and move it into the right folder, every single time. What I needed was a lightweight app that syncs those saves for me automatically.
 
-If anything throws an `HttpError`, `middleware/errors.js` turns it into a JSON error response.
+So I built SameSave. I host it on a Raspberry Pi at home, and the storage layer is designed so it can move to AWS with an S3 bucket if I ever need it to. Now I just sit down, relax, and play without thinking about it.
 
-## How sync works
+If you've got the same problem, you're welcome to host your own copy. The steps are in [Run it yourself](#run-it-yourself).
 
-Each game has a chain of **versions**, like git commits. Each version is a zip of the
-**whole save folder**, never single files, because some games won't load a save
-without the rest of its folder.
+<p align="center">
+  <img src="docs/screenshots/library.png" alt="SameSave desktop app: game library with cover art, a conflict banner and version history">
+  <br><sub>The desktop app (demo data)</sub>
+</p>
 
-- **head**: the game's newest version (`games.head_version_id`)
-- **base**: the version a device last synced (`device_game_states`)
-- **local**: the fingerprint of the save folder on disk right now
+## What it does
 
-Before a game starts, the desktop app compares those three (`shared/src/decide.js`):
+You install the app on each PC and sign in. It looks through your Steam, Epic and GOG libraries, figures out where each game keeps its saves, and lets you add them with one click. After that it runs in the tray. When you close a game it uploads the save, and when you're about to play on the other PC, the newest save is already there.
 
-| | cloud = base | cloud ≠ base |
+If both PCs changed the same save (say one was offline), it doesn't guess. It asks you which one to keep, and the other one stays in the version history.
+
+## Tech stack
+
+SameSave is built in JavaScript end to end. It's lightweight, runs on every platform, and it's what Electron is built on, so the desktop app, server and web dashboard all use one language.
+
+| Part | Tech | Why |
 |---|---|---|
-| **local = base** | in sync, play | download first |
-| **local ≠ base** | upload first | **conflict**: ask the user |
+| **Desktop app** | Electron + React | One React codebase for the app's screens, and electron-updater gives over-the-air updates out of the box. |
+| **Server** | Node.js + Express 5 | JavaScript end to end, so the app, server and dashboard all share one language. |
+| **Database** | PostgreSQL + Sequelize | Row locking is what makes two simultaneous uploads safe. Sequelize keeps the models readable. |
+| **Web dashboard** | React + Vite | Same components and patterns as the desktop app. |
+| **Hosting** | Docker Compose | One command starts the server and database anywhere, including my Raspberry Pi 4. |
+| **Testing** | Jest + Supertest | Runs against a real Postgres database, with simulated PCs syncing end to end. |
 
-When the game closes, the app waits for the files to stop changing, then uploads in three steps:
+## How it works
 
-1. `POST /api/games/:id/uploads`: get a signed upload link
-2. `PUT <link>`: send the zip (straight to storage, not through the API)
-3. `POST /api/games/:id/versions` with `expectedParentId` = this device's base
+There are three parts: the desktop app, a small API server, and a web dashboard. The server is the only thing that decides what the "newest" save is.
 
-In step 3 the server **locks the game's row** and checks the head is still
-`expectedParentId`. If another device uploaded first, the answer is **409** and nothing
-is overwritten. The test suite runs two uploads at the same instant to prove exactly one wins.
-A unique index on `(game_id, number)` is a second safety net.
+```mermaid
+flowchart LR
+  A["<b>Desktop app</b><br/>Electron + React<br/>finds games, watches them, syncs"] --> S
+  W["<b>Web dashboard</b><br/>React<br/>library, history, devices"] --> S
+  S["<b>API server</b><br/>Express + Sequelize, MVC<br/>versions, conflicts, leases, signed upload links"] --> P[("<b>PostgreSQL</b><br/>games, versions, devices")]
+  S --> Z[("<b>Save storage</b><br/>one zip per version")]
+```
 
-**Leases** stop the same game running on two devices at once. Take one at launch
-(`POST /lease`), renew it every ~30 s (`PUT /lease`), release it after uploading
-(`DELETE /lease`). Leases expire on their own if the app crashes.
+Saves work like git commits. Every upload is a version that points at the one before it. Before a game starts, the app compares three things: what's in the save folder now, the version this PC last synced, and the newest version on the server:
 
-## Running the server with Docker (recommended)
+| | Cloud unchanged | Cloud changed |
+|---|---|---|
+| **This PC unchanged** | In sync, play | Download first |
+| **This PC changed** | Upload first | **Conflict: ask the user** |
+
+An upload has to say which version it was based on. The server locks the game's row in Postgres while it checks that, so if two PCs upload at the same moment, one wins and the other gets told it's out of date. There's a test that does exactly that to make sure it holds.
+
+## Problems I ran into
+
+### Crysis won't load just the save file
+
+My first idea was to sync individual save files. Crysis Remastered needs the whole saved-games folder or it won't see the save, so now every version is a zip of the entire folder, swapped in all at once. If something fails partway, the old folder is put back.
+
+### Windows wouldn't let go of the folder
+
+The first time I ran it on my real PC, it crashed with `EPERM: operation not permitted, rename`. Something (File Explorer, OneDrive or antivirus) had the Crysis folder open. Now it retries for a few seconds, then falls back to swapping the files inside the folder instead of renaming the folder, and leaves the save alone if neither works.
+
+### Every MMO said "No save yet"
+
+MMOs keep your progress on their own servers, so there's nothing to sync. The app now checks Steam's store data and puts online-only games in their own filter instead of nagging about them.
+
+## Screenshots
+
+| Games found automatically, one click to add | Two PCs changed the save: you choose, nothing is lost |
+|---|---|
+| <img src="docs/screenshots/detected.png" alt="Detected games list with one-click Add"> | <img src="docs/screenshots/conflict.png" alt="Conflict dialog asking which save to keep"> |
+
+## Run it yourself
+
+If you want to run SameSave yourself, you host the server (I run mine on a Raspberry Pi 4) and install the app on each PC.
+
+### 1. Start the server
 
 ```bash
-cp .env.example .env          # then fill in the secrets: openssl rand -hex 32
-docker compose up -d --build  # builds the server image, starts server + Postgres
-docker compose logs -f server # watch it start (Ctrl+C stops watching, not the server)
+git clone https://github.com/chipmullins/samesave.git
+cd samesave
+cp .env.example .env        # add three random secrets: openssl rand -hex 32
+docker compose up -d --build
+curl http://localhost:4000/api/health   # {"ok":true}
 ```
 
-- `docker-compose.yml`: Postgres (only reachable by the server) + the server on port 4000
-- `server/Dockerfile`: the server image (production install, runs as a non-root user)
-- Data lives in two Docker volumes, `db-data` and `save-data`, which survive rebuilds
-- `scripts/backup.sh`: database dump + saves into `./backups` (keeps 14; add an off-site copy)
-- Update after pulling new code: `git pull && docker compose up -d --build`
+### 2. Reach it from your PCs
 
-## Running it without Docker
+The easiest private setup is to install [Tailscale](https://tailscale.com) on the server and each PC, then set `PUBLIC_URL=http://your-server:4000` in `.env`.
 
-You need Node 20+ and Postgres.
+### 3. Install the desktop app
+
+Build the installer on a PC with Node installed:
 
 ```bash
-# 1. Create a database user and two databases (once)
-psql -U postgres -c "CREATE USER samesave WITH PASSWORD 'samesave' CREATEDB;"
-psql -U postgres -c "CREATE DATABASE samesave_dev OWNER samesave;"
-psql -U postgres -c "CREATE DATABASE samesave_test OWNER samesave;"
-
-# 2. Server
-cd server
-cp .env.example .env        # then put real random values in JWT_SECRET and STORAGE_SECRET
+cd desktop
 npm install
-npm run db:sync             # creates the tables
-npm run dev                 # http://localhost:4000/api/health
-
-npm run db:seed             # optional: demo account with sample games
-                            #   sign in as demo@samesave.dev / samesave-demo
-
-# 3. Web dashboard (in a second terminal, with the server still running)
-cd frontend
-npm install
-npm run dev                 # open http://localhost:5173
-
-# 4. Tests (wipes samesave_test, never your dev data)
-cd server && npm test
-cd ../shared && npm install && npm test
+npm run dist:win      # Windows: desktop/release/SameSave-Setup-x.y.z.exe
+npm run dist:linux    # Linux / Steam Deck: desktop/release/SameSave-x.y.z.AppImage
 ```
 
-## API
+Run it on each PC. On the sign-in screen, choose **Change server address**, create an account, and open **Detected games**.
 
-All routes start with `/api`. Sync routes need `Authorization: Bearer <token>` and `X-Device-Id`.
+### 4. Back it up
 
-| Method | Path | What it does |
-|---|---|---|
-| POST | /auth/register, /auth/login | returns a token |
-| GET, POST | /devices | list or register this computer |
-| PATCH, DELETE | /devices/:id | rename or remove |
-| GET, POST | /games | your library / add a game |
-| DELETE | /games/:id | remove a game and its history |
-| GET | /games/:id/sync-state | head + this device's base *(device)* |
-| POST | /games/:id/uploads | signed upload link *(device)* |
-| POST | /games/:id/versions | save a version; 409 on conflict, 423 if played elsewhere *(device)* |
-| GET | /games/:id/versions | history, newest first |
-| GET | /games/:id/versions/:vid/download | signed download link |
-| PUT | /games/:id/base | "I restored this version" *(device)* |
-| POST, PUT, DELETE | /games/:id/lease | take, renew, release *(device)* |
+`scripts/backup.sh` dumps the database and saves. Run it nightly with cron, and copy the backups off the machine.
 
-## Not built yet
+Full guides: [Self-hosting](docs/self-hosting.md) · [Raspberry Pi](docs/raspberry-pi.md) · [Building the desktop app](desktop/README.md#installers) · [Releasing updates](desktop/README.md#over-the-air-updates) · [Development](docs/development.md)
 
-- Web dashboard: Settings and an account-wide History page
-- Switch from `npm run db:sync` to Sequelize migrations before real users
-- S3 storage driver (replace `services/storageService.js`)
-- Sequelize migrations (for now `npm run db:sync` creates tables). If you created
-  your tables before Dec 1 2026, run this once so removing a device works:
-  `ALTER TABLE save_versions ALTER COLUMN device_id DROP NOT NULL;`
+## Project structure
+
+```
+server/     Express API (MVC: models, controllers, routes, middleware, services)
+desktop/    Electron app: sync engine, game detection, tray, auto-updates
+frontend/   React web dashboard
+shared/     Folder fingerprinting and sync decisions, used by the desktop app
+docs/       Self-hosting, Raspberry Pi and development guides
+```
+
+## Status
+
+I use SameSave almost daily on my own PCs, and it's become a staple of my gaming setup. Future ideas: support for Xbox / Game Pass games, moving password hashing to Argon2, and swapping Sequelize for Drizzle.
+
+## Credits
+
+Save locations come from the [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest), built from [PCGamingWiki](https://www.pcgamingwiki.com) (CC BY-NC-SA 3.0). Each install downloads it directly; it isn't bundled here.
+
+Made by Chip Mullins.

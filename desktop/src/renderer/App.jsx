@@ -25,7 +25,7 @@ export default function App() {
   const os = `os-${window.samesave.platform}`;
 
   if (!state.signedIn) {
-    return <div className={`root ${os}`}><SignInPage defaultApiUrl={state.apiUrl} onSignedIn={setState} /></div>;
+    return <div className={`root ${os}`}><SignInPage defaultApiUrl={state.apiUrl} signedOutReason={state.signedOutReason} onSignedIn={setState} /></div>;
   }
 
   const detection = state.detection || { results: [] };

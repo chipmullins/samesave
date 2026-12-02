@@ -42,6 +42,8 @@ class ApiClient {
   register(email, password) { return this.request('POST', '/auth/register', { email, password }); }
   registerDevice(name, platform) { return this.request('POST', '/devices', { name, platform }); }
   listDevices() { return this.request('GET', '/devices'); }
+  deviceToken(deviceId) { return this.request('POST', `/devices/${deviceId}/token`); }
+  removeDevice(deviceId) { return this.request('DELETE', `/devices/${deviceId}`); }
 
   // Games and sync
   listGames() { return this.request('GET', '/games'); }

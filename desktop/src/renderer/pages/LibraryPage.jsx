@@ -24,7 +24,7 @@ export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
   const conflict = state.conflicts[0];
 
   return (
-    <div className="page">
+    <div className="page library-page">
       <UpdateBanner update={state.update} />
 
       <header className="page-head">
@@ -66,11 +66,18 @@ export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
         </div>
       ) : (
         <div className="library">
-          <div className="game-grid">
+          {/* +1 for the "Add games" tile */}
+          <div className="game-grid" style={{ '--tiles': games.length + 1 }}>
             {visible.map((g) => (
               <GameCard key={g.id} game={g} selected={selected && selected.id === g.id} onSelect={() => setSelectedId(g.id)} />
             ))}
             {visible.length === 0 && <p className="muted">No games match “{search}”.</p>}
+            {!search.trim() && (
+              <button type="button" className="add-tile" onClick={() => onNavigate('detected')}>
+                <span className="add-icon"><Icon name="plus" size={22} strokeWidth={2.4} /></span>
+                Add games
+              </button>
+            )}
           </div>
           {selected && <GameDetail key={selected.id} game={selected} />}
         </div>

@@ -5,7 +5,12 @@ import Wordmark from '../components/Wordmark.jsx';
 
 const clean = (err) => err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
-export default function SignInPage({ defaultApiUrl, onSignedIn }) {
+const REASONS = {
+  remote: 'This PC was signed out from another device. Sign in again to keep syncing.',
+  expired: 'Your sign-in expired. Sign in again to keep syncing.',
+};
+
+export default function SignInPage({ defaultApiUrl, signedOutReason, onSignedIn }) {
   const [mode, setMode] = useState('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -53,6 +58,8 @@ export default function SignInPage({ defaultApiUrl, onSignedIn }) {
               ? 'One account for all your PCs. This computer is added automatically.'
               : 'Your game saves, the same on every PC. This computer will be added to your account.'}
           </p>
+
+          {REASONS[signedOutReason] && <p className="notice" role="status">{REASONS[signedOutReason]}</p>}
 
           <label className="field">
             <span>Email</span>

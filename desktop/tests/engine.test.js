@@ -172,6 +172,37 @@ test('a brand-new folder with nothing in it just downloads', async () => {
   expect(third.read('slot1.sav')).toBe('level 1');
 });
 
+describe('signing a PC out from another PC', () => {
+  test('the removed PC is signed out on its next check, says why, and comes back as a new device', async () => {
+    const couch = makePc('couch');
+    await couch.engine.signIn('chip@example.com', 'correct-horse');
+    couch.engine.stop();
+    expect(couch.settings.get('tokenKind')).toBe('device');
+    const oldId = couch.settings.get('deviceId');
+
+    await pcs.desktop.engine.refresh();
+    await pcs.desktop.engine.removeDevice(oldId);
+    expect(pcs.desktop.engine.isSignedIn()).toBe(true); // removing ANOTHER pc leaves this one alone
+
+    await couch.engine.refresh();
+    expect(couch.engine.isSignedIn()).toBe(false);
+    expect(couch.engine.snapshot().signedOutReason).toBe('remote');
+
+    await couch.engine.signIn('chip@example.com', 'correct-horse');
+    couch.engine.stop();
+    expect(couch.settings.get('deviceId')).not.toBe(oldId);
+    expect(couch.engine.snapshot().signedOutReason).toBe(null);
+  });
+
+  test('signing out and back in on the same PC keeps the same device', async () => {
+    const id = pcs.laptop.settings.get('deviceId');
+    pcs.laptop.engine.signOut();
+    await pcs.laptop.engine.signIn('chip@example.com', 'correct-horse');
+    pcs.laptop.engine.stop();
+    expect(pcs.laptop.settings.get('deviceId')).toBe(id);
+  });
+});
+
 describe('safe folder replacement', () => {
   test('a download that does not match its fingerprint leaves the save untouched', async () => {
     const folder = path.join(tmp, 'swap-test');

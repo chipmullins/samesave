@@ -1,7 +1,7 @@
 // SameSave's background process: starts once, lives in the tray, and owns
 // the sync engine. The window comes and goes; this keeps running.
 const path = require('path');
-const { app, Notification, safeStorage, powerMonitor, protocol, net } = require('electron');
+const { app, Notification, safeStorage, powerMonitor, protocol, net, shell } = require('electron');
 const { pathToFileURL } = require('url');
 
 const SettingsStore = require('./services/settingsStore');
@@ -18,6 +18,8 @@ const { OnlineGames } = require('./services/detection/onlineGames');
 protocol.registerSchemesAsPrivileged([{ scheme: 'samesave-art', privileges: { standard: true, secure: true } }]);
 const Updater = require('./updater');
 const { createTray } = require('./tray');
+const Startup = require('./services/startup');
+const { Uninstaller } = require('./services/uninstaller');
 const { showWindow, getWindow, sendToWindow } = require('./windows');
 const { registerIpc } = require('./ipc');
 
@@ -54,6 +56,8 @@ async function start() {
     backupsDir: path.join(dataDir, 'backups'),
   });
   const updater = new Updater({ engine });
+  const startup = new Startup({ app, settings });
+  startup.applyDefault(); // first run of the installed app: start with the computer
   const detection = new DetectionService({
     api,
     settings,
@@ -74,7 +78,8 @@ async function start() {
     onOpen: showWindow,
     onSyncAll: () => engine.refresh(),
     onInstallUpdate: () => updater.install(),
-    onToggleLaunchAtLogin: (on) => app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] }),
+    onToggleLaunchAtLogin: (on) => { startup.setEnabled(on); push(); },
+    isLaunchAtLogin: () => startup.isEnabled(),
     onQuit: () => app.quit(),
   });
 
@@ -100,7 +105,8 @@ async function start() {
     return net.fetch(pathToFileURL(file).toString());
   });
 
-  registerIpc({ engine, settings, api, updater, detection, getWindow, getState });
+  const uninstaller = new Uninstaller({ app, shell, engine, startup });
+  registerIpc({ engine, settings, api, updater, detection, startup, uninstaller, getWindow, getState });
 
   // Look for games at startup, and once a day. Tell the user about new ones (once each).
   const scanForGames = async () => {

@@ -97,9 +97,9 @@ export default function DevicesPage() {
       )}
       {removing && (
         <ConfirmDialog
-          title={`Remove ${removing.name}?`}
-          body="It will stop syncing until you sign in on it again. Its saves stay on the computer, and versions it uploaded stay in history."
-          confirmLabel="Remove device"
+          title={`Sign out ${removing.name}?`}
+          body="It's signed out the next time it checks in (within a minute if it's on) and stops syncing until someone signs in on it again. Its saves stay on that computer, and versions it uploaded stay in history."
+          confirmLabel="Sign out device"
           onConfirm={remove}
           onCancel={() => setRemoving(null)}
         />
