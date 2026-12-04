@@ -12,13 +12,17 @@ import ConflictDialog from './components/ConflictDialog.jsx';
 
 export default function App() {
   const [state, setState] = useState(null);
-  const [page, setPage] = useState('library');
+  // A notification can open the window on a page (e.g. #detected).
+  const PAGES = ['library', 'detected', 'devices', 'settings'];
+  const [page, setPage] = useState(() => (PAGES.includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'library'));
   const [laterIds, setLaterIds] = useState([]); // conflicts put off with "Decide later"
   const [openConflictId, setOpenConflictId] = useState(null);
 
   useEffect(() => {
     window.samesave.getState().then(setState);
-    return window.samesave.onState(setState); // returns the unsubscribe function
+    const offState = window.samesave.onState(setState);
+    const offNavigate = window.samesave.onNavigate((p) => { if (PAGES.includes(p)) setPage(p); });
+    return () => { offState(); offNavigate(); };
   }, []);
 
   if (!state) return null;

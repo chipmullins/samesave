@@ -10,6 +10,12 @@
 //   - A game's process stops: wait for the save to stop changing, upload it,
 //       release the lease.
 //
+// While a game runs, it also keeps local checkpoints (zipped copies on this PC,
+// never uploaded) so you can rewind without starting over.
+//
+// Games can be paused on this PC (uninstalled here) or archived for the whole
+// account ("stop syncing, keep cloud copies"); neither is touched by the loop.
+//
 // It emits 'change' whenever anything the UI shows changes, and 'notify'
 // for messages worth a desktop notification.
 const { EventEmitter } = require('events');
@@ -24,8 +30,21 @@ const { backupFolder } = require('./localBackups');
 const PLATFORMS = { win32: 'windows', darwin: 'macos', linux: 'linux' };
 
 class SyncEngine extends EventEmitter {
-  constructor({ api, settings, watcher, backupsDir, pollMs = 60000, heartbeatMs = 30000, quietMs = 5000 }) {
+  constructor({
+    api, settings, watcher, backupsDir, checkpoints = null, isUninstalled = () => false,
+    pollMs = 60000, heartbeatMs = 30000, quietMs = 5000, checkpointMs = 30000, holdMs = 5 * 60 * 1000,
+  }) {
     super();
+    this.checkpoints = checkpoints;
+    this.isUninstalled = isUninstalled; // (game) => true if its store says it's not installed on this PC
+    this.checkpointMs = checkpointMs;
+    // A save that changed this recently, while the game isn't seen running,
+    // waits before uploading: it's probably being played (see exeWarnings).
+    this.holdMs = holdMs;
+    this.archived = [];
+    this.exeWarnings = {}; // { [gameId]: true } saves keep changing but the game isn't seen running
+    this.checkpointTimers = {};
+    this.checkpointStates = {};
     this.api = api;
     this.settings = settings;
     this.watcher = watcher;
@@ -172,7 +191,8 @@ class SyncEngine extends EventEmitter {
   async refresh() {
     try {
       const [{ games }, { devices }] = await Promise.all([this.api.listGames(), this.api.listDevices()]);
-      this.games = games;
+      this.games = games.filter((g) => !g.archived);
+      this.archived = games.filter((g) => g.archived);
       this.devices = devices;
       this.offline = false;
     } catch (err) {
@@ -184,7 +204,7 @@ class SyncEngine extends EventEmitter {
     this.watcher.watch(this.games.map((g) => this.settings.gameSettings(g.id).exeName));
     this.changed();
     for (const game of this.games) {
-      if (!this.isRunningHere(game)) await this.enqueue(game.id, () => this.reconcile(game));
+      if (!this.isRunningHere(game)) await this.enqueue(game.id, () => this.reconcile(game, { background: true }));
     }
   }
 
@@ -208,9 +228,13 @@ class SyncEngine extends EventEmitter {
 
   // ---------- the background check ----------
 
-  async reconcile(game) {
+  // background: true for the every-minute check (vs. Sync now / game exit).
+  async reconcile(game, { background = false } = {}) {
     const { saveFolder } = this.settings.gameSettings(game.id);
     if (!saveFolder) return this.setStatus(game.id, 'not_set_up', 'Choose the save folder to start syncing');
+    // Uninstalled here: don't recreate its save folder. Reinstalling resumes
+    // syncing, and the newest save is put back before you first play.
+    if (this.isUninstalled(game)) return this.setStatus(game.id, 'not_installed', 'Not installed on this PC. Syncing resumes when you reinstall it');
 
     const local = await folderHashOrNull(saveFolder);
     const { head, base } = await this.api.syncState(game.id);
@@ -228,6 +252,13 @@ class SyncEngine extends EventEmitter {
       case LAUNCH.DOWNLOAD:
         return this.download(game, head, `Updated from ${this.deviceName(head.deviceId)}`);
       case LAUNCH.UPLOAD:
+        if (background && (await this.changedRecently(saveFolder))) {
+          // The save changed in the last few minutes, but we don't see the game
+          // running. Most likely it IS running under a program name we don't
+          // know. Don't upload mid-game; say so instead.
+          this.exeWarnings[game.id] = true;
+          return this.setStatus(game.id, 'waiting', 'Save is changing. Will upload once it settles');
+        }
         return this.upload(game, saveFolder, head ? head.id : null);
       case LAUNCH.CONFLICT:
         return this.flagConflict(game, saveFolder, local, head);
@@ -315,6 +346,63 @@ class SyncEngine extends EventEmitter {
     });
   }
 
+  // Put a local checkpoint back. Like restoring a version, it then uploads
+  // as the newest version so your other PCs get it too.
+  restoreCheckpoint(gameId, checkpointId) {
+    const game = this.games.find((g) => g.id === gameId);
+    if (!game || !this.checkpoints) throw new Error('Unknown game');
+    if (this.isRunningHere(game)) throw new Error('Close the game before restoring');
+    return this.enqueue(gameId, async () => {
+      if (this.isRunningHere(game)) throw new Error('Close the game before restoring');
+      const { saveFolder } = this.settings.gameSettings(gameId);
+      const { zip, contentHash } = this.checkpoints.read(gameId, checkpointId);
+      this.setStatus(gameId, 'downloading', 'Restoring checkpoint');
+      backupFolder(this.backupsDir, gameId, saveFolder);
+      await replaceFolder(saveFolder, zip, contentHash);
+      const { head } = await this.api.syncState(gameId);
+      await this.upload(game, saveFolder, head ? head.id : null);
+      this.setStatus(gameId, 'synced', 'Restored checkpoint');
+    });
+  }
+
+  // "Stop syncing". The save files on your PCs are never touched.
+  //   deleteCloud false: archive it (history kept; add it again any time)
+  //   deleteCloud true:  delete the game, its history and stored files
+  stopSyncing(gameId, { deleteCloud = false } = {}) {
+    const game = this.games.find((g) => g.id === gameId) || this.archived.find((g) => g.id === gameId);
+    if (!game) throw new Error('Unknown game');
+    if (this.isRunningHere(game)) throw new Error('Close the game first');
+    let failure = null;
+    // Queued so it never runs in the middle of a sync of this game. The refresh
+    // comes after, outside the queue (a queued job can't wait on the queue).
+    return this.enqueue(gameId, async () => {
+      try {
+        if (deleteCloud) {
+          await this.api.deleteGame(gameId);
+          this.settings.forgetGame(gameId);
+          if (this.checkpoints) this.checkpoints.clear(gameId);
+        } else {
+          await this.api.updateGame(gameId, { archived: true });
+        }
+      } catch (err) {
+        failure = err;
+        throw err;
+      }
+      delete this.status[gameId];
+      delete this.conflicts[gameId];
+      delete this.exeWarnings[gameId];
+    }).then(async () => {
+      if (failure) throw failure;
+      await this.refresh();
+    });
+  }
+
+  // "Sync again" on an archived game.
+  async resumeSyncing(gameId) {
+    await this.api.updateGame(gameId, { archived: false });
+    await this.refresh();
+  }
+
   syncNow(gameId) {
     const game = this.games.find((g) => g.id === gameId);
     if (!game || this.isRunningHere(game)) return Promise.resolve();
@@ -331,7 +419,9 @@ class SyncEngine extends EventEmitter {
   }
 
   async handleStarted(game) {
+    delete this.exeWarnings[game.id]; // we can see it: the program name is right
     this.setStatus(game.id, 'playing', 'Playing now. Will upload when you close the game');
+    this.startCheckpoints(game);
     try {
       await this.api.acquireLease(game.id);
       this.heartbeats[game.id] = setInterval(() => this.api.renewLease(game.id).catch(() => {}), this.heartbeatMs);
@@ -351,6 +441,7 @@ class SyncEngine extends EventEmitter {
   }
 
   handleStopped(game) {
+    this.stopCheckpoints(game.id);
     clearInterval(this.heartbeats[game.id]);
     delete this.heartbeats[game.id];
     return this.enqueue(game.id, async () => {
@@ -367,7 +458,51 @@ class SyncEngine extends EventEmitter {
     });
   }
 
+  // ---------- local checkpoints ----------
+
+  // Every 30 s while the game runs: if the save changed AND has stayed the
+  // same since the last look (so the game finished writing), zip a checkpoint.
+  startCheckpoints(game) {
+    if (!this.checkpoints) return;
+    this.stopCheckpoints(game.id);
+    const { saveFolder } = this.settings.gameSettings(game.id);
+    if (!saveFolder) return;
+    const state = { last: null, pending: null };
+    this.checkpointStates[game.id] = state;
+    folderHashOrNull(saveFolder).then((h) => { state.last = h && h.hash; }).catch(() => {});
+    this.checkpointTimers[game.id] = setInterval(() => {
+      this.track(this.checkpointTick(game, saveFolder, state));
+    }, this.checkpointMs);
+  }
+
+  stopCheckpoints(gameId) {
+    clearInterval(this.checkpointTimers[gameId]);
+    delete this.checkpointTimers[gameId];
+    delete this.checkpointStates[gameId];
+  }
+
+  async checkpointTick(game, saveFolder, state) {
+    const h = await folderHashOrNull(saveFolder);
+    if (!h || h.hash === state.last) { state.pending = null; return; }
+    if (h.hash !== state.pending) { state.pending = h.hash; return; } // still changing: look again next time
+    const taken = this.checkpoints.take(game.id, saveFolder, h);
+    const after = await folderHashOrNull(saveFolder);
+    if (taken && after && after.hash !== h.hash) {
+      // Changed while zipping: drop just this one, the next tick will try again.
+      this.checkpoints.remove(game.id, taken.id);
+      return;
+    }
+    state.last = h.hash;
+    state.pending = null;
+    this.changed();
+  }
+
   // ---------- helpers ----------
+
+  async changedRecently(folder) {
+    const { newest } = await this.folderTimes(folder);
+    return Boolean(newest) && Date.now() - newest.getTime() < this.holdMs;
+  }
 
   track(promise) {
     const p = Promise.resolve(promise).catch(() => {}).finally(() => this.inflight.delete(p));
@@ -444,6 +579,7 @@ class SyncEngine extends EventEmitter {
         const local = this.settings.gameSettings(g.id);
         const running = this.isRunningHere(g);
         const status = running ? { state: 'playing', message: 'Playing now' } : this.status[g.id] || { state: 'checking', message: null };
+        const checkpoints = this.checkpoints ? this.checkpoints.list(g.id) : [];
         return {
           id: g.id,
           name: g.name,
@@ -454,9 +590,12 @@ class SyncEngine extends EventEmitter {
           exeName: local.exeName || null,
           head: g.head,
           syncing: this.busy.has(g.id),
+          checkpoints,
+          exeWarning: Boolean(this.exeWarnings[g.id]),
           ...status,
         };
       }),
+      archived: this.archived.map((g) => ({ id: g.id, name: g.name, manifestKey: g.manifestKey || null, head: g.head })),
       conflicts: Object.values(this.conflicts),
       devices: this.devices.map((d) => ({
         id: d.id,

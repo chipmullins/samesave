@@ -11,6 +11,7 @@
     "dist": "npm run build:ui && electron-builder",
     "dist:win": "npm run build:ui && electron-builder --win",
     "dist:linux": "npm run build:ui && electron-builder --linux",
+    "dist:mac": "npm run build:ui && electron-builder --mac",
     "release": "npm run build:ui && electron-builder --publish always"
   },
   "author": "Chip Mullins",

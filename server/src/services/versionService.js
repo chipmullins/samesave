@@ -13,7 +13,46 @@ const { sequelize, Game, SaveVersion, DeviceGameState, Lease } = require('../mod
 const storage = require('./storageService');
 const { HttpError } = require('../middleware/errors');
 
-async function commitVersion({ userId, device, gameId, expectedParentId, contentHash, storageKey, resolvedConflict }) {
+// Old versions are cleaned up automatically. A version is kept if it is one of
+// the newest KEEP_COUNT, or newer than KEEP_DAYS, or the current version, or
+// the version some PC last synced (its "base": deleting that would break the
+// next launch check on that PC).
+const KEEP_COUNT = 20;
+const KEEP_DAYS = 30;
+
+async function commitVersion(args) {
+  let result;
+  try {
+    result = await commitVersionLocked(args);
+  } catch (err) {
+    // Refused (409/423/...): the zip the client uploaded will never be used.
+    await storage.deleteObject(args.storageKey).catch(() => {});
+    throw err;
+  }
+  if (!result.created) {
+    // Same contents as the current version: the new upload isn't needed.
+    if (result.version.storageKey !== args.storageKey) await storage.deleteObject(args.storageKey).catch(() => {});
+  } else {
+    await pruneVersions(args.gameId).catch(() => {}); // never fail a save over cleanup
+  }
+  return result;
+}
+
+async function pruneVersions(gameId, now = new Date()) {
+  const game = await Game.findByPk(gameId);
+  if (!game) return [];
+  const versions = await SaveVersion.findAll({ where: { gameId }, order: [['number', 'DESC']] });
+  const bases = await DeviceGameState.findAll({ where: { gameId } });
+  const keep = new Set([game.headVersionId, ...bases.map((b) => b.baseVersionId)]);
+  const cutoff = new Date(now.getTime() - KEEP_DAYS * 24 * 60 * 60 * 1000);
+  const doomed = versions.filter((v, i) => i >= KEEP_COUNT && v.createdAt < cutoff && !keep.has(v.id));
+  if (doomed.length === 0) return [];
+  await SaveVersion.destroy({ where: { id: doomed.map((v) => v.id) } });
+  for (const v of doomed) await storage.deleteObject(v.storageKey).catch(() => {});
+  return doomed.map((v) => v.number);
+}
+
+async function commitVersionLocked({ userId, device, gameId, expectedParentId, contentHash, storageKey, resolvedConflict }) {
   // The zip must already be uploaded, inside this user's folder for this game.
   if (!storageKey.startsWith(`${userId}/${gameId}/`)) throw new HttpError(400, 'Storage key does not belong to this game');
   const sizeBytes = await storage.objectSize(storageKey);
@@ -79,4 +118,4 @@ function publicVersion(v) {
   };
 }
 
-module.exports = { commitVersion, setBase, publicVersion };
+module.exports = { commitVersion, pruneVersions, setBase, publicVersion, KEEP_COUNT, KEEP_DAYS };

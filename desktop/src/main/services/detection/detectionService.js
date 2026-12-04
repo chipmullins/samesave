@@ -11,6 +11,10 @@ const path = require('path');
 const { detectGames } = require('./detector');
 const { systemEnv } = require('./resolvePaths');
 const { LearnSession } = require('./learnMode');
+const { steamRoots, libraryFolders } = require('./steam');
+const { manifestsDir } = require('./epic');
+
+const STORE_KEY = /^(steam|epic|gog):/;
 
 class DetectionService extends EventEmitter {
   constructor({ api, settings, engine, manifestStore, onlineGames = null, env = systemEnv(), detect = detectGames }) {
@@ -48,6 +52,7 @@ class DetectionService extends EventEmitter {
       const index = await this.manifestStore.get({ force: forceDatabase });
       const results = await this.detect({ index, env: this.env });
       this.set({ scanning: false, scannedAt: new Date().toISOString(), results });
+      this.rememberInstalled();
       // Show results right away; label online-only games in the background.
       this.labelOnlineGames().catch(() => {});
     } catch (err) {
@@ -78,6 +83,46 @@ class DetectionService extends EventEmitter {
     if (Object.values(known).some(Boolean)) apply(known);
     // 2. Ask Steam about the rest (slowly, in the background).
     apply(await this.onlineGames.classify(candidates.map(appId)));
+  }
+
+  // Notes which library games this PC has seen installed. Only those can be
+  // "uninstalled here" later (a game set up by hand never gets paused).
+  rememberInstalled() {
+    const keys = new Set(this.state.results.map((r) => r.key));
+    for (const game of this.engine.games) {
+      if (game.manifestKey && keys.has(game.manifestKey) && !this.settings.gameSettings(game.id).seenInstalled) {
+        this.settings.setGameSettings(game.id, { seenInstalled: true });
+      }
+    }
+  }
+
+  // True if this PC had the game installed and its store no longer lists it.
+  isUninstalled(game) {
+    if (!game.manifestKey || !STORE_KEY.test(game.manifestKey)) return false;
+    if (!this.state.scannedAt || this.state.error) return false;
+    if (!this.settings.gameSettings(game.id).seenInstalled) return false;
+    return !this.state.results.some((r) => r.key === game.manifestKey);
+  }
+
+  // Keys of library games currently uninstalled here (to spot changes).
+  uninstalledKeys() {
+    return this.engine.games.filter((g) => this.isUninstalled(g)).map((g) => g.id).sort().join(',');
+  }
+
+  hasInstalling() {
+    return this.state.results.some((r) => r.status === 'installing');
+  }
+
+  // The folders where stores write a file per installed game. Watching them
+  // is how SameSave notices installs and uninstalls within seconds.
+  async installFolders() {
+    const folders = [];
+    for (const root of await steamRoots().catch(() => [])) {
+      for (const lib of libraryFolders(root)) folders.push(path.join(lib, 'steamapps'));
+    }
+    const epic = manifestsDir();
+    if (epic) folders.push(epic);
+    return [...new Set(folders)];
   }
 
   // "Hide" / "Show" on a detected game. Remembered across scans.

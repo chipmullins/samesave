@@ -133,8 +133,9 @@ All routes start with `/api`. Sync routes need `Authorization: Bearer <token>` a
 | GET, POST | /devices | list, or register this computer (returns its device token) |
 | POST | /devices/:id/token | new device token for a PC that's already registered (signing in again) |
 | PATCH, DELETE | /devices/:id | rename, or remove (signs that PC out: its device token stops working) |
-| GET, POST | /games | your library / add a game |
-| DELETE | /games/:id | remove a game and its history |
+| GET, POST | /games | your library / add a game (adding one you already have, or archived, returns that game so its history carries on) |
+| PATCH | /games/:id | `{ archived: true/false }`: stop syncing but keep its history, or resume |
+| DELETE | /games/:id | delete a game, its history, and its stored zips |
 | GET | /games/:id/sync-state | head + this device's base *(device)* |
 | POST | /games/:id/uploads | signed upload link *(device)* |
 | POST | /games/:id/versions | save a version; 409 on conflict, 423 if played elsewhere *(device)* |
@@ -142,4 +143,24 @@ All routes start with `/api`. Sync routes need `Authorization: Bearer <token>` a
 | GET | /games/:id/versions/:vid/download | signed download link |
 | PUT | /games/:id/base | "I restored this version" *(device)* |
 | POST, PUT, DELETE | /games/:id/lease | take, renew, release *(device)* |
+
+## Housekeeping the server does on its own
+
+- **Old versions are cleaned up** after each new upload: a version is kept if it's one of
+  the newest 20, newer than 30 days, the current version, or the version some PC last
+  synced. Their zips are deleted with them.
+- **Unused uploads are deleted:** a zip uploaded for a save that was refused (another PC
+  saved first) or identical to the current version.
+
+## What the desktop app does on its own
+
+- **Finds new games** by watching Steam's library folders and Epic's manifests folder for
+  changes, plus a scan at startup, when the window opens, and every 4 hours.
+- **Pauses uninstalled games** on that PC (status "Not installed") instead of recreating
+  their save folder, and puts the newest save back on reinstall.
+- **Local checkpoints** while a game runs: when the save changes and then stays the same for
+  30 seconds, it zips a copy into its data folder (keeps 10 per game, skips saves over 200 MB).
+  Only the final save is uploaded, when the game closes.
+- **Holds background uploads** for a save that changed in the last 5 minutes while the game
+  isn't seen running, and shows a hint to check the game's Program setting.
 

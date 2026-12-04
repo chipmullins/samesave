@@ -6,11 +6,14 @@ import GameCard from '../components/GameCard.jsx';
 import GameDetail from '../components/GameDetail.jsx';
 import Icon from '../components/Icon.jsx';
 import UpdateBanner from '../components/UpdateBanner.jsx';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { timeAgo } from '../utils/format.js';
 
 export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
   const [selectedId, setSelectedId] = useState(null);
   const [search, setSearch] = useState('');
+  const [deleting, setDeleting] = useState(null); // an archived game whose cloud copies are being deleted
+  const archived = state.archived || [];
 
   const games = useMemo(
     () => [...state.games].sort((a, b) => a.name.localeCompare(b.name)),
@@ -81,6 +84,37 @@ export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
           </div>
           {selected && <GameDetail key={selected.id} game={selected} />}
         </div>
+      )}
+
+      {archived.length > 0 && (
+        <details className="archived">
+          <summary>Archived <span className="count">{archived.length}</span></summary>
+          <p className="muted small">Not syncing on any PC. Their cloud history is kept, so syncing again picks up where you left off.</p>
+          <ul className="archived-list">
+            {archived.map((g) => (
+              <li key={g.id} className="panel archived-row">
+                <span className="grow">
+                  <span className="device-title">{g.name}</span>
+                  <span className="muted small">{g.head ? `Newest: version ${g.head.number}, saved ${timeAgo(g.head.createdAt)}` : 'No versions saved'}</span>
+                </span>
+                <button type="button" className="btn btn-ghost btn-small" onClick={() => window.samesave.resumeSyncing(g.id)}>Sync again</button>
+                <button type="button" className="link-btn" onClick={() => setDeleting(g)}>Delete cloud copies</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete ${deleting.name}'s cloud copies?`}
+          confirmLabel="Delete cloud copies"
+          busyLabel="Deleting…"
+          onConfirm={() => window.samesave.stopSyncing(deleting.id, true)}
+          onClose={() => setDeleting(null)}
+        >
+          <p className="muted">Permanently deletes every version stored on your server. The save files on your PCs aren't touched. This can't be undone.</p>
+        </ConfirmDialog>
       )}
     </div>
   );

@@ -2,6 +2,7 @@
 // lives on this PC, which program to watch, and its version history.
 import { useEffect, useState } from 'react';
 import StatusChip from './StatusChip.jsx';
+import ConfirmDialog from './ConfirmDialog.jsx';
 import Icon from './Icon.jsx';
 import { cleanError, formatBytes, formatDateTime } from '../utils/format.js';
 
@@ -9,6 +10,8 @@ export default function GameDetail({ game }) {
   const [versions, setVersions] = useState(null); // null = loading
   const [error, setError] = useState('');
   const [restoring, setRestoring] = useState(null);
+  const [stopping, setStopping] = useState(false);
+  const [deleteCloud, setDeleteCloud] = useState(false);
   const setUp = Boolean(game.saveFolder);
   const headId = game.head && game.head.id;
 
@@ -24,11 +27,12 @@ export default function GameDetail({ game }) {
     return () => { cancelled = true; };
   }, [game.id, headId, setUp]);
 
-  async function restore(v) {
+  async function restore(v, kind = 'version') {
     setRestoring(v.id);
     setError('');
     try {
-      await window.samesave.restore(game.id, v.id);
+      if (kind === 'checkpoint') await window.samesave.restoreCheckpoint(game.id, v.id);
+      else await window.samesave.restore(game.id, v.id);
     } catch (err) {
       setError(cleanError(err));
     } finally {
@@ -44,6 +48,12 @@ export default function GameDetail({ game }) {
         <h2>{game.name}</h2>
         <StatusChip game={game} />
         {game.message && game.state !== 'synced' && <p className={`detail-message ${game.state === 'error' ? 'is-error' : ''}`}>{game.message}</p>}
+        {game.exeWarning && (
+          <p className="notice" role="status">
+            Your save keeps changing, but SameSave doesn't see {game.name} running. If you're playing it, check the
+            <strong> Program</strong> setting below so SameSave knows when the game opens and closes.
+          </p>
+        )}
       </div>
 
       <dl className="facts">
@@ -91,6 +101,29 @@ export default function GameDetail({ game }) {
               ))}
             </ol>
           )}
+
+          {game.checkpoints && game.checkpoints.length > 0 && (
+            <>
+              <h3 className="checkpoints-title">Checkpoints on this PC</h3>
+              <p className="muted small">Copies saved while you played. Not uploaded unless you restore one.</p>
+              <ol className="version-list">
+                {game.checkpoints.map((c) => (
+                  <li key={c.id} className="version is-checkpoint">
+                    <span className="version-mark" aria-hidden="true" />
+                    <span className="grow">
+                      <span className="version-title">Checkpoint</span>
+                      <span className="muted small version-meta">
+                        <span>this PC</span><span>{formatDateTime(c.createdAt)}</span><span>{formatBytes(c.sizeBytes)}</span>
+                      </span>
+                    </span>
+                    <button type="button" className="btn btn-ghost btn-small" disabled={busy || restoring !== null} onClick={() => restore(c, 'checkpoint')}>
+                      {restoring === c.id ? 'Restoring…' : 'Restore'}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
         </div>
       )}
 
@@ -109,7 +142,28 @@ export default function GameDetail({ game }) {
             <Icon name="folder" size={16} />Choose save folder
           </button>
         )}
+        <button type="button" className="link-btn stop-link" disabled={game.state === 'playing'} onClick={() => setStopping(true)}>Stop syncing…</button>
       </div>
+
+      {stopping && (
+        <ConfirmDialog
+          title={`Stop syncing ${game.name}?`}
+          confirmLabel={deleteCloud ? 'Delete cloud copies' : 'Stop syncing'}
+          busyLabel="Working…"
+          onConfirm={() => window.samesave.stopSyncing(game.id, deleteCloud)}
+          onClose={() => { setStopping(false); setDeleteCloud(false); }}
+        >
+          <p className="muted">Your save files on your PCs stay exactly where they are. This stops SameSave syncing them, on every PC.</p>
+          <label className="check-row">
+            <input type="radio" name="stop" checked={!deleteCloud} onChange={() => setDeleteCloud(false)} />
+            <span>Keep cloud copies<span className="muted small">Moves it to Archived with its full history. Add it back any time and it picks up where it left off.</span></span>
+          </label>
+          <label className="check-row">
+            <input type="radio" name="stop" checked={deleteCloud} onChange={() => setDeleteCloud(true)} />
+            <span>Delete cloud copies<span className="muted small">Permanently deletes every version stored on your server. Can't be undone.</span></span>
+          </label>
+        </ConfirmDialog>
+      )}
     </section>
   );
 }

@@ -14,6 +14,7 @@ router.use(requireUser);
 // Library (used by the web dashboard too, so no device needed)
 router.get('/', games.list);
 router.post('/', validate(schemas.newGame), games.create);
+router.patch('/:gameId', validate(schemas.updateGame), games.update);
 router.delete('/:gameId', games.remove);
 router.get('/:gameId/versions', versions.list);
 router.get('/:gameId/versions/:versionId/download', versions.download);

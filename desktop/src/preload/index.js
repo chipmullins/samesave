@@ -30,6 +30,16 @@ contextBridge.exposeInMainWorld('samesave', {
   confirmLearned: (folder, name) => ipcRenderer.invoke('learn:confirm', { folder, name }),
   cancelLearning: () => ipcRenderer.invoke('learn:cancel'),
 
+  // The app asking to show a page (e.g. a "Found a game" notification was clicked).
+  onNavigate: (callback) => {
+    const listener = (_event, page) => callback(page);
+    ipcRenderer.on('navigate', listener);
+    return () => ipcRenderer.removeListener('navigate', listener);
+  },
+  stopSyncing: (gameId, deleteCloud) => ipcRenderer.invoke('game:stopSyncing', { gameId, deleteCloud }),
+  resumeSyncing: (gameId) => ipcRenderer.invoke('game:resume', gameId),
+  restoreCheckpoint: (gameId, checkpointId) => ipcRenderer.invoke('checkpoint:restore', { gameId, checkpointId }),
+
   // Subscribe to live updates. Returns a function that unsubscribes.
   onState: (callback) => {
     const listener = (_event, state) => callback(state);

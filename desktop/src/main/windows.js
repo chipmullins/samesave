@@ -6,7 +6,7 @@ const { BrowserWindow, shell } = require('electron');
 
 let win = null;
 
-function createWindow() {
+function createWindow(page = null) {
   win = new BrowserWindow({
     width: 980,
     height: 740,
@@ -34,7 +34,7 @@ function createWindow() {
     },
   });
 
-  win.loadFile(path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html'));
+  win.loadFile(path.join(__dirname, '..', '..', 'dist', 'renderer', 'index.html'), page ? { hash: page } : undefined);
   win.once('ready-to-show', () => win.show());
 
   // Never navigate the app window away from the app. Real web links open
@@ -49,14 +49,21 @@ function createWindow() {
   return win;
 }
 
-function showWindow() {
-  if (!win) createWindow();
+// page: optionally open a specific page, e.g. 'detected' from a notification.
+function showWindow(page = null) {
+  const opening = !win;
+  if (opening) createWindow(typeof page === 'string' ? page : null);
   else {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
+    if (typeof page === 'string') win.webContents.send('navigate', page);
   }
+  for (const fn of showListeners) fn({ opening });
 }
+
+const showListeners = [];
+function onShowWindow(fn) { showListeners.push(fn); }
 
 function getWindow() { return win; }
 
@@ -65,4 +72,4 @@ function sendToWindow(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
-module.exports = { showWindow, getWindow, sendToWindow };
+module.exports = { showWindow, getWindow, sendToWindow, onShowWindow };

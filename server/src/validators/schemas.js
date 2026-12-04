@@ -19,6 +19,9 @@ module.exports = {
     name: z.string().trim().min(1).max(120),
     manifestKey: z.string().max(200).optional(),
   }),
+  updateGame: z.object({
+    archived: z.boolean(),
+  }),
   newVersion: z.object({
     // null when this is the game's very first upload
     expectedParentId: z.uuid().nullable(),

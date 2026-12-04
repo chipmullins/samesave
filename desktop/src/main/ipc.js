@@ -125,13 +125,32 @@ function registerIpc({ engine, settings, api, updater, detection, startup, unins
   // ----- settings -----
   ipcMain.handle('settings:get', () => ({
     launchAtLogin: startup.isEnabled(),
+    startupNeedsApproval: startup.needsApproval(),
     apiUrl: settings.get('apiUrl'),
     deviceId: settings.get('deviceId'),
   }));
-  ipcMain.handle('settings:launchAtLogin', (_e, on) => startup.setEnabled(Boolean(on)));
+  ipcMain.handle('settings:launchAtLogin', (_e, on) => ({
+    launchAtLogin: startup.setEnabled(Boolean(on)),
+    startupNeedsApproval: startup.needsApproval(),
+  }));
   ipcMain.handle('update:check', () => { updater.check(); return getState(); });
 
   ipcMain.handle('update:install', () => { updater.install(); return getState(); });
+
+  // ----- stop syncing / archive / checkpoints -----
+  ipcMain.handle('game:stopSyncing', async (_e, { gameId, deleteCloud }) => {
+    await engine.stopSyncing(gameId, { deleteCloud: Boolean(deleteCloud) });
+    return getState();
+  });
+  ipcMain.handle('game:resume', async (_e, gameId) => {
+    if (!engine.archived.some((g) => g.id === gameId)) throw new Error('Unknown game');
+    await engine.resumeSyncing(gameId);
+    return getState();
+  });
+  ipcMain.handle('checkpoint:restore', async (_e, { gameId, checkpointId }) => {
+    await engine.restoreCheckpoint(gameId, checkpointId);
+    return getState();
+  });
 
   // ----- devices -----
   // Signs a PC out of the account (another one, or this one).

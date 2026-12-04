@@ -304,3 +304,19 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; backgrou
 .check-row input { margin-top: 3px; accent-color: var(--red); width: 16px; height: 16px; flex: none; }
 .check-row > span { display: flex; flex-direction: column; gap: 2px; }
 .notice { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--red-tint); border: 1px solid #5a1d22; color: #ffc9cc; font-size: 13px; }
+
+/* Stop syncing link, checkpoints, archived games */
+.stop-link { flex-basis: 100%; text-align: center; color: var(--text-2); font-size: 13px; margin-top: 2px; }
+.stop-link:hover:not(:disabled) { color: var(--red-text); }
+.checkpoints-title { margin-top: 18px; }
+.version.is-checkpoint .version-mark { background: transparent; border: 2px dashed var(--border-strong); }
+.archived { margin-top: 8px; }
+.archived > summary { cursor: pointer; font-weight: 600; font-size: 15px; color: var(--text-2); list-style: none; display: inline-flex; align-items: center; gap: 8px; }
+.archived > summary::-webkit-details-marker { display: none; }
+.archived > summary::before { content: '›'; display: inline-block; transition: transform .15s; font-size: 18px; }
+.archived[open] > summary::before { transform: rotate(90deg); }
+.archived > summary .count { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); }
+.archived-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-width: 860px; }
+.archived-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; }
+.archived-row .grow { display: flex; flex-direction: column; gap: 2px; }
+.check-row input[type=radio] { margin-top: 3px; accent-color: var(--red); width: 16px; height: 16px; flex: none; }

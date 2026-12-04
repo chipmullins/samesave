@@ -17,7 +17,7 @@ const { resolveSavePaths, systemEnv } = require('./resolvePaths');
 const { chooseFolder } = require('./chooseFolder');
 const { guessExe } = require('./guessExe');
 
-const ORDER = ['ready', 'steam_cloud', 'no_save_yet', 'unknown', 'in_install_dir', 'too_big'];
+const ORDER = ['ready', 'installing', 'steam_cloud', 'no_save_yet', 'unknown', 'in_install_dir', 'too_big'];
 
 async function findInstalledGames(options = {}) {
   const lists = await Promise.all([
@@ -38,6 +38,8 @@ function detectOne(installed, index, env) {
     installDir: installed.installDir,
     exeName: guessExe(installed, entry, env.os),
   };
+  // Still downloading: nothing to look at yet. Re-checked when it finishes.
+  if (installed.installing) return { ...base, status: 'installing' };
   if (!entry) return { ...base, status: 'unknown' };
   if (entry.files.length === 0) return { ...base, status: entry.steamCloud ? 'steam_cloud' : 'unknown' };
 

@@ -18,8 +18,8 @@ export default function SettingsPage({ state }) {
   useEffect(() => { window.samesave.getSettings().then(setSettings); }, []);
 
   async function toggleStartup(e) {
-    const on = await window.samesave.setLaunchAtLogin(e.target.checked);
-    setSettings((s) => ({ ...s, launchAtLogin: on }));
+    const result = await window.samesave.setLaunchAtLogin(e.target.checked);
+    setSettings((s) => ({ ...s, ...result }));
   }
 
   const update = state.update || { state: 'idle' };
@@ -57,6 +57,9 @@ export default function SettingsPage({ state }) {
           </span>
           <input type="checkbox" className="toggle" checked={Boolean(settings && settings.launchAtLogin)} onChange={toggleStartup} disabled={!settings} />
         </label>
+        {settings && settings.startupNeedsApproval && (
+          <p className="notice">macOS needs your OK first: open System Settings &gt; General &gt; Login Items and switch on SameSave.</p>
+        )}
       </section>
 
       <section className="panel settings-group">

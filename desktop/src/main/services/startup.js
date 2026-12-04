@@ -13,6 +13,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const WIN_NAME = 'SameSave'; // the registry entry's name; build/installer.nsh removes it on uninstall
+
 class Startup {
   constructor({ app, settings, platform = process.platform, home = os.homedir(), env = process.env }) {
     this.app = app;
@@ -29,8 +31,21 @@ class Startup {
 
   isEnabled() {
     if (this.platform === 'linux') return fs.existsSync(this.linuxFile);
-    const opts = this.platform === 'win32' ? { args: ['--hidden'], name: 'SameSave' } : undefined;
-    return this.app.getLoginItemSettings(opts).openAtLogin;
+    if (this.platform === 'win32') {
+      // Electron's "openAtLogin" only looks at the entry under its default
+      // name, not ours, so read the full list of startup entries instead.
+      // "enabled" is false if it was switched off in Task Manager > Startup apps.
+      const { launchItems = [] } = this.app.getLoginItemSettings({ args: ['--hidden'] });
+      return launchItems.some((item) => item.name === WIN_NAME && item.enabled !== false);
+    }
+    return this.app.getLoginItemSettings().openAtLogin;
+  }
+
+  // macOS can hold a new login item until you allow it in System Settings >
+  // General > Login Items. The Settings page shows a hint when that's the case.
+  needsApproval() {
+    if (this.platform !== 'darwin') return false;
+    return this.app.getLoginItemSettings().status === 'requires-approval';
   }
 
   setEnabled(on) {
@@ -53,7 +68,10 @@ class Startup {
       }
     } else {
       const opts = { openAtLogin: Boolean(on), openAsHidden: true, args: ['--hidden'] };
-      if (this.platform === 'win32') opts.name = 'SameSave';
+      if (this.platform === 'win32') {
+        opts.name = WIN_NAME;
+        opts.enabled = Boolean(on); // also re-enables it if Task Manager had it switched off
+      }
       this.app.setLoginItemSettings(opts);
     }
     return this.isEnabled();

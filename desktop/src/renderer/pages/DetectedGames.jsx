@@ -21,6 +21,7 @@ function statusFor(r) {
   if (r.setUpHere) return { kind: 'done', text: 'Syncing on this PC' };
   switch (r.status) {
     case 'ready': return { kind: 'ready', text: r.inLibrary ? 'In your library: set it up here' : null };
+    case 'installing': return { kind: 'hand', text: 'Still installing. Shows up as ready when it finishes' };
     case 'steam_cloud': return { kind: 'steam', text: 'Steam Cloud already syncs this' };
     case 'no_save_yet': return { kind: 'hand', text: 'No save yet. Play once, then rescan' };
     case 'unknown': return { kind: 'hand', text: 'Save location unknown' };

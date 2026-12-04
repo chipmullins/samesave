@@ -19,6 +19,7 @@ const SettingsStore = require('../src/main/services/settingsStore');
 const { ApiClient } = require('../src/main/services/apiClient');
 const { ProcessWatcher } = require('../src/main/services/processWatcher');
 const SyncEngine = require('../src/main/services/syncEngine');
+const { Checkpoints } = require('../src/main/services/checkpoints');
 const { replaceFolder } = require('../src/main/services/folderSwap');
 const { hashFolder } = require('samesave-shared');
 
@@ -26,7 +27,7 @@ let server;
 let gameId;
 const pcs = {};
 
-function makePc(name) {
+function makePc(name, engineOptions = {}) {
   const dir = path.join(tmp, name);
   const saveFolder = path.join(dir, 'Saves', 'HollowReach');
   const settings = new SettingsStore({ dir: path.join(dir, 'appdata') });
@@ -38,7 +39,12 @@ function makePc(name) {
   });
   let running = [];
   const watcher = new ProcessWatcher({ lister: async () => running });
-  const engine = new SyncEngine({ api, settings, watcher, backupsDir: path.join(dir, 'appdata', 'backups'), pollMs: 1e9, quietMs: 200 });
+  const engine = new SyncEngine({
+    api, settings, watcher, backupsDir: path.join(dir, 'appdata', 'backups'),
+    checkpoints: new Checkpoints({ dir: path.join(dir, 'appdata', 'checkpoints') }),
+    pollMs: 1e9, quietMs: 200, holdMs: 0, checkpointMs: 1e9, // tests drive the timers by hand
+    ...engineOptions,
+  });
   return {
     name, dir, saveFolder, settings, api, engine, watcher,
     setRunning: async (list) => { running = list; await watcher.tick(); await engine.whenIdle(); },
@@ -200,6 +206,148 @@ describe('signing a PC out from another PC', () => {
     await pcs.laptop.engine.signIn('chip@example.com', 'correct-horse');
     pcs.laptop.engine.stop();
     expect(pcs.laptop.settings.get('deviceId')).toBe(id);
+  });
+});
+
+describe('local checkpoints while playing', () => {
+  const checkpointNow = async (pc) => {
+    const game = pc.engine.games.find((g) => g.id === gameId);
+    const state = pc.engine.checkpointStates[gameId];
+    await pc.engine.checkpointTick(game, pc.saveFolder, state); // sees the change
+    await pc.engine.checkpointTick(game, pc.saveFolder, state); // unchanged since: take it
+  };
+
+  test('autosaves become local checkpoints; only the final save is uploaded on exit', async () => {
+    const pc = pcs.desktop;
+    await pc.engine.refresh();
+    const before = (await versions()).length;
+    await pc.setRunning(['HollowReach.exe']);
+    await new Promise((r) => setTimeout(r, 50)); // the starting fingerprint is read in the background
+
+    pc.write('slot1.sav', 'checkpoint A');
+    await checkpointNow(pc);
+    pc.write('slot1.sav', 'checkpoint B');
+    await checkpointNow(pc);
+    await checkpointNow(pc); // nothing new: no extra checkpoint
+    expect(pc.status().checkpoints).toHaveLength(2);
+    expect((await versions()).length).toBe(before); // nothing uploaded mid-game
+
+    pc.write('slot1.sav', 'final');
+    await pc.setRunning([]);
+    expect((await versions()).length).toBe(before + 1);
+  });
+
+  test('a checkpoint is never taken while the save is still being written', async () => {
+    const pc = pcs.desktop;
+    await pc.setRunning(['HollowReach.exe']);
+    await new Promise((r) => setTimeout(r, 50));
+    const count = pc.status().checkpoints.length;
+    const game = pc.engine.games.find((g) => g.id === gameId);
+    const state = pc.engine.checkpointStates[gameId];
+    pc.write('slot1.sav', 'writing 1');
+    await pc.engine.checkpointTick(game, pc.saveFolder, state);
+    pc.write('slot1.sav', 'writing 2');
+    await pc.engine.checkpointTick(game, pc.saveFolder, state);
+    expect(pc.status().checkpoints.length).toBe(count);
+    await pc.setRunning([]);
+  });
+
+  test('restoring a checkpoint puts it back and uploads it as the newest version', async () => {
+    const pc = pcs.desktop;
+    const target = pc.status().checkpoints.find(() => true);
+    const older = pc.status().checkpoints[pc.status().checkpoints.length - 1]; // "checkpoint A"
+    expect(target).toBeTruthy();
+    await pc.engine.restoreCheckpoint(gameId, older.id);
+    expect(pc.read('slot1.sav')).toBe('checkpoint A');
+    const [newest] = await versions();
+    expect(newest.contentHash).toBe(older.contentHash);
+  });
+
+  test("can't restore a checkpoint while the game is open", async () => {
+    const pc = pcs.desktop;
+    await pc.setRunning(['HollowReach.exe']);
+    const [c] = pc.status().checkpoints;
+    expect(() => pc.engine.restoreCheckpoint(gameId, c.id)).toThrow(/Close the game/);
+    await pc.setRunning([]);
+  });
+});
+
+describe("saves changing while the game isn't seen running", () => {
+  test('the background check waits instead of uploading, warns, and Sync now still works', async () => {
+    const pc = makePc('wrong-exe', { holdMs: 60 * 60 * 1000 });
+    await pc.engine.signIn('chip@example.com', 'correct-horse');
+    pc.engine.stop();
+    pc.settings.setGameSettings(gameId, { saveFolder: pc.saveFolder, exeName: 'WrongName.exe' });
+    await pc.engine.refresh(); // downloads the current save
+    const before = (await versions()).length;
+
+    pc.write('slot1.sav', 'playing under another name');
+    await pc.engine.refresh();
+    expect(pc.status()).toMatchObject({ state: 'waiting', exeWarning: true });
+    expect((await versions()).length).toBe(before);
+
+    await pc.engine.syncNow(gameId); // you asked: upload now
+    expect((await versions()).length).toBe(before + 1);
+
+    pc.settings.setGameSettings(gameId, { exeName: 'HollowReach.exe' });
+    pc.engine.rewatch();
+    await pc.setRunning(['HollowReach.exe']); // seen running: the warning goes away
+    expect(pc.status().exeWarning).toBe(false);
+    await pc.setRunning([]);
+    pc.settings.forgetGame(gameId);
+  });
+});
+
+describe('uninstalled games', () => {
+  test("pauses on a PC where the game was uninstalled, then puts the save back on reinstall", async () => {
+    let uninstalled = false;
+    const pc = makePc('uninstall', { isUninstalled: () => uninstalled });
+    await pc.engine.signIn('chip@example.com', 'correct-horse');
+    pc.engine.stop();
+    pc.settings.setGameSettings(gameId, { saveFolder: pc.saveFolder, exeName: 'HollowReach.exe' });
+    await pc.engine.refresh();
+    expect(pc.files().length).toBeGreaterThan(0);
+
+    uninstalled = true;
+    fs.rmSync(pc.saveFolder, { recursive: true, force: true }); // the uninstaller took the saves too
+    await pc.engine.refresh();
+    expect(pc.status().state).toBe('not_installed');
+    expect(fs.existsSync(pc.saveFolder)).toBe(false); // not recreated
+
+    uninstalled = false; // reinstalled
+    await pc.engine.refresh();
+    expect(pc.files().length).toBeGreaterThan(0);
+    expect(pc.status().state).toBe('synced');
+    pc.settings.forgetGame(gameId);
+  });
+});
+
+describe('stop syncing', () => {
+  test('archiving stops every PC; adding it again picks the history back up', async () => {
+    await pcs.desktop.engine.refresh();
+    const headBefore = pcs.desktop.status().head.number;
+    await pcs.desktop.engine.stopSyncing(gameId);
+    expect(pcs.desktop.engine.snapshot().games.find((g) => g.id === gameId)).toBeUndefined();
+    expect(pcs.desktop.engine.snapshot().archived.map((g) => g.id)).toContain(gameId);
+    await pcs.laptop.engine.refresh();
+    expect(pcs.laptop.engine.snapshot().games.find((g) => g.id === gameId)).toBeUndefined();
+    expect(pcs.desktop.read('slot1.sav')).toBeTruthy(); // files untouched
+
+    await pcs.desktop.engine.resumeSyncing(gameId);
+    expect(pcs.desktop.status()).toMatchObject({ head: { number: headBefore } });
+  });
+
+  test('deleting cloud copies removes the game and its history, but not the files on this PC', async () => {
+    const { game } = await pcs.desktop.api.addGame('Throwaway', 'steam:999');
+    const folder = path.join(tmp, 'throwaway');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'a.sav'), 'keep me');
+    pcs.desktop.settings.setGameSettings(game.id, { saveFolder: folder, exeName: 'T.exe' });
+    await pcs.desktop.engine.refresh();
+    await pcs.desktop.engine.stopSyncing(game.id, { deleteCloud: true });
+    await expect(pcs.desktop.api.listVersions(game.id)).rejects.toMatchObject({ status: 404 });
+    expect(pcs.desktop.settings.gameSettings(game.id)).toEqual({});
+    expect(fs.readFileSync(path.join(folder, 'a.sav'), 'utf8')).toBe('keep me');
   });
 });
 

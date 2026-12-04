@@ -83,7 +83,12 @@ async function findSteamGames(options = {}) {
           if (!appstate || !appstate.installdir || NOT_GAMES.test(appstate.name || '')) continue;
           const installDir = path.join(appsDir, 'common', appstate.installdir);
           if (!fs.existsSync(installDir)) continue;
+          // StateFlags bit 4 = "fully installed". Steam writes the manifest when
+          // a download STARTS, so a game mid-download shows as installing.
+          const flags = Number(appstate.stateflags); // the VDF parser lowercases keys
+          const installing = Number.isFinite(flags) && (flags & 4) === 0;
           games.push({
+            installing,
             store: 'steam',
             storeId: String(appstate.appid),
             name: appstate.name || appstate.installdir,

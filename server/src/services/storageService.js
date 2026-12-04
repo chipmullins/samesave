@@ -57,8 +57,24 @@ async function objectSize(key) {
   }
 }
 
+// Deletes one stored zip. Missing files are fine (already gone).
+async function deleteObject(key) {
+  if (!KEY_PATTERN.test(key || '')) return;
+  await fs.promises.rm(filePath(key), { force: true });
+}
+
+// Deletes every zip a game ever stored, including uploads that never became
+// a version (a cancelled or refused upload).
+async function deleteGameFolder(userId, gameId) {
+  const id = new RegExp(`^${UUID}$`);
+  if (!id.test(userId) || !id.test(gameId)) return;
+  await fs.promises.rm(path.join(config.storageDir, userId, gameId), { recursive: true, force: true });
+}
+
 module.exports = {
   newKey,
+  deleteObject,
+  deleteGameFolder,
   KEY_PATTERN,
   uploadUrl: (key) => signedUrl('put', key),
   downloadUrl: (key) => signedUrl('get', key),

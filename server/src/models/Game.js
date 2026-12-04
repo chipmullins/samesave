@@ -10,6 +10,9 @@ const Game = sequelize.define('Game', {
   // The newest version, or null before the first upload. Uploads lock this
   // row, so only one device can move the head at a time.
   headVersionId: { type: DataTypes.UUID },
+  // "Stop syncing, keep cloud copies": the game and its history stay, but no
+  // PC syncs it until it's added back. Null = active.
+  archivedAt: { type: DataTypes.DATE },
 }, { tableName: 'games', underscored: true });
 
 module.exports = Game;

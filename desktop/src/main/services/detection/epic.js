@@ -34,4 +34,4 @@ async function findEpicGames(options = {}) {
   return games;
 }
 
-module.exports = { findEpicGames };
+module.exports = { findEpicGames, manifestsDir };

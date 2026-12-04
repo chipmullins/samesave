@@ -97,14 +97,14 @@ export default function GameDetail({ game, devices, onRemoved }) {
       </div>
 
       <button type="button" className="btn btn-ghost btn-danger" onClick={() => setConfirming(true)}>
-        <Icon name="trash" size={16} />Remove from SameSave
+        <Icon name="trash" size={16} />Delete cloud copies
       </button>
 
       {confirming && (
         <ConfirmDialog
-          title={`Remove ${game.name}?`}
-          body="This deletes its whole version history from the cloud. The save files on your computers are not touched. This can't be undone."
-          confirmLabel="Remove game"
+          title={`Delete ${game.name}'s cloud copies?`}
+          body="This deletes every version stored on your server and stops syncing it on every PC. The save files on your computers are not touched. This can't be undone. (To stop syncing but keep the history, use Stop syncing in the desktop app.)"
+          confirmLabel="Delete cloud copies"
           onConfirm={remove}
           onCancel={() => setConfirming(false)}
         />

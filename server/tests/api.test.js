@@ -208,3 +208,69 @@ describe('ownership', () => {
     expect(list.body.games).toEqual([]);
   });
 });
+
+describe('stop syncing, delete cloud copies, and cleanup', () => {
+  const auth = () => ({ Authorization: `Bearer ${token}` });
+  const storedZips = (gid) => {
+    const dir = path.join(process.env.STORAGE_DIR, fs.readdirSync(process.env.STORAGE_DIR)[0], gid);
+    return fs.existsSync(dir) ? fs.readdirSync(dir).length : 0;
+  };
+  let mainGame;
+  let couch;
+  beforeAll(async () => {
+    mainGame = gameId;
+    couch = (await api.post('/api/devices').set(auth()).send({ name: 'Couch', platform: 'windows' }).expect(201)).body.device;
+  });
+  afterAll(() => { gameId = mainGame; });
+
+  test('archiving keeps history; adding the same game again un-archives it instead of making a duplicate', async () => {
+    const created = await api.post('/api/games').set(auth()).send({ name: 'Crysis Remastered', manifestKey: 'Crysis Remastered' }).expect(201);
+    gameId = created.body.game.id;
+    await upload(desktop, null, hash('1'), {}, 201);
+
+    const archived = await api.patch(`/api/games/${gameId}`).set(auth()).send({ archived: true }).expect(200);
+    expect(archived.body.game.archived).toBe(true);
+    const list = await api.get('/api/games').set(auth()).expect(200);
+    expect(list.body.games.find((g) => g.id === gameId).archived).toBe(true);
+
+    const again = await api.post('/api/games').set(auth()).send({ name: 'Crysis Remastered', manifestKey: 'Crysis Remastered' }).expect(200);
+    expect(again.body.game).toMatchObject({ id: gameId, archived: false });
+    expect(again.body.game.head.number).toBe(1);
+  });
+
+  test('a refused or duplicate upload deletes the zip it left behind', async () => {
+    expect(storedZips(gameId)).toBe(1);
+    await upload(couch, null, hash('2'), {}, 409); // couch PC is out of date
+    await upload(desktop, (await api.get(`/api/games/${gameId}/versions`).set(auth())).body.versions[0].id, hash('1'), {}, 200); // same contents
+    expect(storedZips(gameId)).toBe(1);
+  });
+
+  test('old versions are cleaned up: keeps the newest 20, anything from the last 30 days, and every base', async () => {
+    const { SaveVersion, DeviceGameState } = require('../src/models');
+    let parent = (await api.get(`/api/games/${gameId}/versions`).set(auth())).body.versions[0].id;
+    // The couch PC last synced version 1 and hasn't been back since.
+    await api.put(`/api/games/${gameId}/base`).set(as(couch)).send({ versionId: parent }).expect(200);
+    for (let i = 2; i <= 25; i++) {
+      parent = (await upload(desktop, parent, (i + 100).toString(16).repeat(32), {}, 201)).body.version.id;
+    }
+    // Nothing old enough yet: all 25 kept.
+    expect(await SaveVersion.count({ where: { gameId } })).toBe(25);
+
+    // Pretend versions 1-10 are two months old, then save once more.
+    const old = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+    await sequelize.query('UPDATE save_versions SET created_at = :old WHERE game_id = :gameId AND number <= 10', { replacements: { old, gameId } });
+    await upload(desktop, parent, 'e'.repeat(64), {}, 201);
+
+    const numbers = (await SaveVersion.findAll({ where: { gameId }, order: [['number', 'ASC']] })).map((v) => v.number);
+    // 26 versions: newest 20 are 7-26; 7-10 stay (in the newest 20), 2-6 go, 1 stays (the couch PC's base).
+    expect(numbers).toEqual([1, ...Array.from({ length: 20 }, (_, i) => i + 7)]);
+    expect(storedZips(gameId)).toBe(21);
+    expect(await DeviceGameState.count({ where: { gameId } })).toBe(2);
+  });
+
+  test("deleting cloud copies removes the game, its history, and every stored zip", async () => {
+    await api.delete(`/api/games/${gameId}`).set(auth()).expect(204);
+    expect(storedZips(gameId)).toBe(0);
+    await api.get(`/api/games/${gameId}/versions`).set(auth()).expect(404);
+  });
+});
