@@ -351,6 +351,41 @@ describe('stop syncing', () => {
   });
 });
 
+describe('after a restart', () => {
+  test('the library shows right away from the last sync, and fills in once the server answers', async () => {
+    const pc = makePc('restart');
+    await pc.engine.signIn('chip@example.com', 'correct-horse');
+    pc.engine.stop();
+    const names = pc.engine.snapshot().games.map((g) => g.name);
+    expect(names.length).toBeGreaterThan(0);
+
+    // "Restart" with the network down: a new engine on the same settings.
+    const realList = pc.api.listGames;
+    pc.api.listGames = async () => { const e = new Error('offline'); e.status = 0; throw e; };
+    const engine = new SyncEngine({ api: pc.api, settings: pc.settings, watcher: pc.engine.watcher, backupsDir: path.join(tmp, 'restart-b'), pollMs: 1e9, retryMs: 20, holdMs: 0 });
+    expect(engine.snapshot().games.map((g) => g.name)).toEqual(names);
+    expect(engine.snapshot().loaded).toBe(false);
+
+    await engine.start();
+    expect(engine.snapshot()).toMatchObject({ offline: true, loaded: false });
+    expect(engine.snapshot().games[0].state).toBe('offline');
+
+    pc.api.listGames = realList; // network's up
+    await new Promise((r) => setTimeout(r, 120)); // quick retry, not a full minute
+    expect(engine.snapshot()).toMatchObject({ offline: false, loaded: true });
+    engine.stop();
+  });
+
+  test('signing out forgets the cached library', async () => {
+    const pc = makePc('restart-signout');
+    await pc.engine.signIn('chip@example.com', 'correct-horse');
+    pc.engine.stop();
+    expect(pc.settings.get('cache')).toBeTruthy();
+    pc.engine.signOut();
+    expect(pc.settings.get('cache')).toBe(null);
+  });
+});
+
 describe('safe folder replacement', () => {
   test('a download that does not match its fingerprint leaves the save untouched', async () => {
     const folder = path.join(tmp, 'swap-test');

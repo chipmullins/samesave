@@ -61,7 +61,19 @@ export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
         </div>
       )}
 
-      {games.length === 0 ? (
+      {state.offline && (
+        <p className="notice" role="status">
+          Can't reach your server right now{games.length ? ', so this is your library from the last sync' : ''}. SameSave keeps trying and
+          catches up on its own. Right after starting your PC this usually takes a few seconds.
+        </p>
+      )}
+
+      {games.length === 0 && !state.loaded ? (
+        <div className="panel empty">
+          <h2>{state.offline ? 'Waiting for your server' : 'Connecting to your server…'}</h2>
+          <p className="muted">Your games will show up as soon as SameSave reaches it.</p>
+        </div>
+      ) : games.length === 0 ? (
         <div className="panel empty">
           <h2>No games yet</h2>
           <p className="muted">SameSave found games on this PC for you. Open Detected games to add them in one click.</p>

@@ -8,6 +8,7 @@ const LABELS = {
   conflict: ['Conflict', 'red'],
   not_set_up: ['Not set up', 'gray'],
   not_installed: ['Not installed', 'gray'],
+  offline: ['Offline', 'gray'],
   waiting: ['Waiting to upload', 'amber'],
   checking: ['Checking', 'gray'],
   error: ['Problem', 'red'],

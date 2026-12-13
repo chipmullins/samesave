@@ -13,6 +13,9 @@ const defaults = () => ({
   email: null,
   token: null, // stored encrypted
   deviceId: null,
+  // The last game and device list from the server, so the Library isn't empty
+  // while the server can't be reached (e.g. right after the PC starts).
+  cache: null,
   tokenKind: null,       // 'device' once the app holds its own per-PC token
   signedOutReason: null, // shown on the sign-in screen, e.g. signed out from another device
   games: {}, // { [gameId]: { saveFolder, exeName } }

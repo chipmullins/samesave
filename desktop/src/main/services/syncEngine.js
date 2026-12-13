@@ -32,16 +32,21 @@ const PLATFORMS = { win32: 'windows', darwin: 'macos', linux: 'linux' };
 class SyncEngine extends EventEmitter {
   constructor({
     api, settings, watcher, backupsDir, checkpoints = null, isUninstalled = () => false,
-    pollMs = 60000, heartbeatMs = 30000, quietMs = 5000, checkpointMs = 30000, holdMs = 5 * 60 * 1000,
+    pollMs = 60000, retryMs = 5000, heartbeatMs = 30000, quietMs = 5000, checkpointMs = 30000, holdMs = 5 * 60 * 1000,
   }) {
     super();
     this.checkpoints = checkpoints;
+    this.retryMs = retryMs;
     this.isUninstalled = isUninstalled; // (game) => true if its store says it's not installed on this PC
     this.checkpointMs = checkpointMs;
     // A save that changed this recently, while the game isn't seen running,
     // waits before uploading: it's probably being played (see exeWarnings).
     this.holdMs = holdMs;
     this.archived = [];
+    // Show the last known list right away; it's replaced on the first
+    // successful refresh. `loaded` says whether we've heard from the server yet.
+    const cache = settings.get('cache');
+    this.loaded = false;
     this.exeWarnings = {}; // { [gameId]: true } saves keep changing but the game isn't seen running
     this.checkpointTimers = {};
     this.checkpointStates = {};
@@ -55,6 +60,11 @@ class SyncEngine extends EventEmitter {
 
     this.games = []; // from the server
     this.devices = [];
+    if (cache && cache.deviceId === settings.get('deviceId')) {
+      this.games = cache.games || [];
+      this.archived = cache.archived || [];
+      this.devices = cache.devices || [];
+    }
     this.status = {}; // { [gameId]: { state, message, at } }
     this.conflicts = {}; // { [gameId]: details for the conflict screen }
     this.heartbeats = {}; // { [gameId]: timer }
@@ -100,7 +110,8 @@ class SyncEngine extends EventEmitter {
   signOut(reason = null) {
     this.stop();
     this.settings.setToken(null);
-    this.settings.set({ email: null, tokenKind: null, signedOutReason: reason });
+    this.settings.set({ email: null, tokenKind: null, signedOutReason: reason, cache: null });
+    this.loaded = false;
     this.games = [];
     this.devices = [];
     this.status = {};
@@ -172,11 +183,32 @@ class SyncEngine extends EventEmitter {
     if (!this.isSignedIn()) return;
     await this.refresh();
     this.watcher.start();
+    // Normally every minute. While the server can't be reached (common right
+    // after the PC starts, before Wi-Fi or Tailscale is up), try again sooner:
+    // 5 s, then 10 s, 20 s... up to the normal minute.
+    let retryMs = this.retryMs;
     const loop = async () => {
       await this.refresh().catch(() => {});
-      this.timer = setTimeout(loop, this.pollMs);
+      if (this.offline) {
+        this.timer = setTimeout(loop, retryMs);
+        retryMs = Math.min(retryMs * 2, this.pollMs);
+      } else {
+        retryMs = this.retryMs;
+        this.timer = setTimeout(loop, this.pollMs);
+      }
     };
-    this.timer = setTimeout(loop, this.pollMs);
+    this.timer = setTimeout(loop, this.offline ? retryMs : this.pollMs);
+  }
+
+  saveCache() {
+    const cache = {
+      deviceId: this.settings.get('deviceId'),
+      games: this.games,
+      archived: this.archived,
+      devices: this.devices,
+    };
+    // Only write when something changed (this runs every minute).
+    if (JSON.stringify(cache) !== JSON.stringify(this.settings.get('cache'))) this.settings.set({ cache });
   }
 
   stop() {
@@ -195,6 +227,8 @@ class SyncEngine extends EventEmitter {
       this.archived = games.filter((g) => g.archived);
       this.devices = devices;
       this.offline = false;
+      this.loaded = true;
+      this.saveCache();
     } catch (err) {
       if (err.status === 401) return this.handleAuthError(err);
       this.offline = err.status === 0;
@@ -574,11 +608,13 @@ class SyncEngine extends EventEmitter {
       email: this.settings.get('email'),
       apiUrl: this.settings.get('apiUrl'),
       offline: Boolean(this.offline),
+      loaded: this.loaded,
       busy: this.isBusy(),
       games: this.games.map((g) => {
         const local = this.settings.gameSettings(g.id);
         const running = this.isRunningHere(g);
-        const status = running ? { state: 'playing', message: 'Playing now' } : this.status[g.id] || { state: 'checking', message: null };
+        const fallback = this.offline ? { state: 'offline', message: "Can't reach your server" } : { state: 'checking', message: null };
+        const status = running ? { state: 'playing', message: 'Playing now' } : this.status[g.id] || fallback;
         const checkpoints = this.checkpoints ? this.checkpoints.list(g.id) : [];
         return {
           id: g.id,
