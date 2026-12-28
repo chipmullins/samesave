@@ -1,6 +1,7 @@
 // Account, server, startup and updates.
 import { useEffect, useState } from 'react';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import Choice from '../components/Choice.jsx';
 
 const UPDATE_TEXT = {
   dev: 'Updates are switched off while developing. They work in the installed app.',
@@ -28,32 +29,32 @@ export default function SettingsPage({ state }) {
   if (update.state === 'ready') updateText = `Version ${update.version} is ready to install.`;
 
   return (
-    <div className="page narrow">
+    <div className="page narrow settings">
       <header className="page-head"><div><h1>Settings</h1></div></header>
 
       <section className="panel settings-group">
         <h2>Account</h2>
         <div className="setting-row">
-          <span className="grow"><span>Signed in as</span><span className="muted small">{state.email}</span></span>
-          <button type="button" className="btn btn-ghost" onClick={() => window.samesave.signOut()}>Sign out</button>
+          <span className="grow"><span>Signed in as</span><span className="muted">{state.email}</span></span>
+          <button type="button" className="btn btn-secondary" onClick={() => window.samesave.signOut()}>Sign out</button>
         </div>
         <div className="setting-row">
           <span className="grow">
             <span>Server</span>
-            <span className="muted small mono-inline">{state.apiUrl}</span>
+            <span className="muted">{state.apiUrl}</span>
           </span>
           {state.offline
-            ? <span className="chip chip-red"><span className="chip-dot" />Can't reach it</span>
-            : <span className="chip chip-green"><span className="chip-dot" />Connected</span>}
+            ? <span className="status tone-red">Can't reach it</span>
+            : <span className="status tone-green">Connected</span>}
         </div>
       </section>
 
       <section className="panel settings-group">
         <h2>Startup</h2>
-        <label className="setting-row toggle-row">
+        <label className="setting-row">
           <span className="grow">
             <span>Start SameSave with my computer</span>
-            <span className="muted small">Starts quietly in the tray, so saves are always current before you play.</span>
+            <span className="muted">Starts quietly in the tray, so saves are always current before you play.</span>
           </span>
           <input type="checkbox" className="toggle" checked={Boolean(settings && settings.launchAtLogin)} onChange={toggleStartup} disabled={!settings} />
         </label>
@@ -65,10 +66,10 @@ export default function SettingsPage({ state }) {
       <section className="panel settings-group">
         <h2>Updates</h2>
         <div className="setting-row">
-          <span className="grow"><span>SameSave {state.appVersion}</span><span className="muted small">{updateText}</span></span>
+          <span className="grow"><span>SameSave {state.appVersion}</span><span className="muted">{updateText}</span></span>
           {update.state === 'ready'
             ? <button type="button" className="btn btn-primary" onClick={() => window.samesave.installUpdate()}>Restart to update</button>
-            : <button type="button" className="btn btn-ghost" disabled={update.state === 'dev' || update.state === 'checking'} onClick={() => window.samesave.checkForUpdates()}>Check now</button>}
+            : <button type="button" className="btn btn-secondary" disabled={update.state === 'dev' || update.state === 'checking'} onClick={() => window.samesave.checkForUpdates()}>Check now</button>}
         </div>
       </section>
 
@@ -77,9 +78,9 @@ export default function SettingsPage({ state }) {
         <div className="setting-row">
           <span className="grow">
             <span>Remove SameSave from this PC</span>
-            <span className="muted small">Your game saves stay where they are, and everything in the cloud stays in your account.</span>
+            <span className="muted">Your game saves stay where they are, and everything in the cloud stays in your account.</span>
           </span>
-          <button type="button" className="btn btn-ghost" onClick={() => setUninstalling(true)}>Uninstall…</button>
+          <button type="button" className="btn btn-secondary" onClick={() => setUninstalling(true)}>Uninstall…</button>
         </div>
       </section>
 
@@ -91,17 +92,16 @@ export default function SettingsPage({ state }) {
           onConfirm={() => window.samesave.uninstall(removeData)}
           onClose={() => { setUninstalling(false); setRemoveData(false); }}
         >
-          <ul className="plain-list">
-            <li><strong>Kept:</strong> your game saves on this PC, and every version in the cloud.</li>
-            <li><strong>Removed:</strong> the app, starting with your computer, and this PC from your account.</li>
-          </ul>
-          <label className="check-row">
-            <input type="checkbox" checked={removeData} onChange={(e) => setRemoveData(e.target.checked)} />
-            <span>
-              Also delete SameSave's settings and local backups on this PC
-              <span className="muted small">Leave this off if you might reinstall. Local backups are extra safety copies of your saves.</span>
-            </span>
-          </label>
+          <p className="muted">
+            Your game saves on this PC and every version in the cloud are kept. The app is removed, it stops starting
+            with your computer, and this PC is removed from your account.
+          </p>
+          <div className="choices">
+            <Choice group="uninstall" title="Keep settings and local backups" checked={!removeData} onPick={() => setRemoveData(false)}
+              note="Best if you might reinstall. Local backups are extra safety copies of your saves." />
+            <Choice group="uninstall" title="Delete them too" checked={removeData} onPick={() => setRemoveData(true)}
+              note="Removes SameSave's settings and those extra copies from this PC." />
+          </div>
         </ConfirmDialog>
       )}
 

@@ -1,5 +1,4 @@
-// The main screen, matching the mockup: header with search and "Add games",
-// a red banner when a conflict needs a decision, the game grid, and the
+// The main screen: header with search and "Add games", a yellow banner when a conflict needs a decision, the game grid, and the
 // detail panel for the selected game.
 import { useMemo, useState } from 'react';
 import GameCard from '../components/GameCard.jsx';
@@ -7,7 +6,7 @@ import GameDetail from '../components/GameDetail.jsx';
 import Icon from '../components/Icon.jsx';
 import UpdateBanner from '../components/UpdateBanner.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
-import { timeAgo } from '../utils/format.js';
+import { savedWhen, timeAgo } from '../utils/format.js';
 
 export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
   const [selectedId, setSelectedId] = useState(null);
@@ -31,11 +30,11 @@ export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
       <UpdateBanner update={state.update} />
 
       <header className="page-head">
-        <div>
+        <div className="grow">
           <h1>Library</h1>
           <span className="muted">
             {games.length} {games.length === 1 ? 'game' : 'games'}
-            {lastSync && ` · last sync ${timeAgo(lastSync)}`}
+            {lastSync && `, last sync ${timeAgo(lastSync)}`}
           </span>
         </div>
         <div className="toolbar">
@@ -44,20 +43,17 @@ export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
             <span className="sr-only">Search games</span>
             <input type="search" placeholder="Search games" value={search} onChange={(e) => setSearch(e.target.value)} />
           </label>
-          <button type="button" className="btn btn-primary" onClick={() => onNavigate('detected')}>
-            <Icon name="plus" size={16} strokeWidth={2.4} />Add games
-          </button>
+          <button type="button" className="btn btn-primary" onClick={() => onNavigate('detected')}>Add games</button>
         </div>
       </header>
 
       {conflict && (
-        <div className="conflict-banner" role="status">
-          <span className="conflict-icon"><Icon name="branch" size={22} /></span>
+        <div className="banner banner-conflict" role="status">
           <span className="grow">
-            <strong>{conflict.gameName} needs your call</strong>
-            <span className="small">This PC and {conflict.cloud.deviceName} both changed the save since the last sync. Nothing has been overwritten.</span>
+            <span className="display">{conflict.gameName} has two different saves</span>
+            <span>This PC and {conflict.cloud.deviceName} both changed it. Nothing has been overwritten.</span>
           </span>
-          <button type="button" className="btn btn-primary" onClick={() => onResolveConflict(conflict.gameId)}>Resolve</button>
+          <button type="button" className="btn" onClick={() => onResolveConflict(conflict.gameId)}>Pick a save</button>
         </div>
       )}
 
@@ -88,29 +84,32 @@ export default function LibraryPage({ state, onNavigate, onResolveConflict }) {
             ))}
             {visible.length === 0 && <p className="muted">No games match “{search}”.</p>}
             {!search.trim() && (
-              <button type="button" className="add-tile" onClick={() => onNavigate('detected')}>
-                <span className="add-icon"><Icon name="plus" size={22} strokeWidth={2.4} /></span>
+              <button type="button" className="add-tile display" onClick={() => onNavigate('detected')}>
+                <Icon name="plus" size={30} strokeWidth={3.6} />
                 Add games
               </button>
             )}
           </div>
-          {selected && <GameDetail key={selected.id} game={selected} />}
+          {selected && (
+            <GameDetail key={selected.id} game={selected}
+              inConflict={state.conflicts.some((c) => c.gameId === selected.id)} onResolveConflict={onResolveConflict} />
+          )}
         </div>
       )}
 
       {archived.length > 0 && (
         <details className="archived">
-          <summary>Archived <span className="count">{archived.length}</span></summary>
-          <p className="muted small">Not syncing on any PC. Their cloud history is kept, so syncing again picks up where you left off.</p>
+          <summary><h2>Archived ({archived.length})</h2><Icon name="chevron" /></summary>
+          <p className="muted">Not syncing on any PC. Their cloud history is kept, so syncing again picks up where you left off.</p>
           <ul className="archived-list">
             {archived.map((g) => (
               <li key={g.id} className="panel archived-row">
                 <span className="grow">
-                  <span className="device-title">{g.name}</span>
-                  <span className="muted small">{g.head ? `Newest: version ${g.head.number}, saved ${timeAgo(g.head.createdAt)}` : 'No versions saved'}</span>
+                  <span className="game-name display">{g.name}</span>
+                  <span className="muted small">{g.head ? `Newest: version ${g.head.number}, ${savedWhen(g.head.createdAt)}` : 'No versions saved'}</span>
                 </span>
-                <button type="button" className="btn btn-ghost btn-small" onClick={() => window.samesave.resumeSyncing(g.id)}>Sync again</button>
-                <button type="button" className="link-btn" onClick={() => setDeleting(g)}>Delete cloud copies</button>
+                <button type="button" className="btn btn-quiet" onClick={() => setDeleting(g)}>Delete cloud copies</button>
+                <button type="button" className="btn btn-secondary" onClick={() => window.samesave.resumeSyncing(g.id)}>Sync again</button>
               </li>
             ))}
           </ul>

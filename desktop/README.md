@@ -28,8 +28,8 @@ desktop/
 │   │       └── localBackups.js    zips the current save before any replace
 │   ├── preload/index.js     the only bridge between window and background
 │   └── renderer/            the window's UI (React)
-│       ├── pages/           SignInPage, GamesPage
-│       └── components/      GameRow, ConflictDialog, UpdateBanner, ...
+│       ├── pages/           SignInPage, LibraryPage, DetectedGames, ...
+│       └── components/      GameCard, GameDetail, ConflictDialog, ...
 └── tests/engine.test.js     two simulated PCs syncing through the real server
 ```
 

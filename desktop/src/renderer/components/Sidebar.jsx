@@ -1,4 +1,4 @@
-// Left sidebar, as in the mockup: logo, pages, your devices, account.
+// Left sidebar: logo, pages, your devices, account.
 import Wordmark from './Wordmark.jsx';
 import Icon from './Icon.jsx';
 
@@ -19,33 +19,35 @@ export default function Sidebar({ page, onNavigate, state, detectedCount }) {
           <button key={p.id} type="button" className={`nav-link ${page === p.id ? 'is-on' : ''}`}
             aria-current={page === p.id ? 'page' : undefined} onClick={() => onNavigate(p.id)}>
             <Icon name={p.icon} />
-            <span className="grow-inline">{p.label}</span>
-            {p.id === 'detected' && detectedCount > 0 && <span className="badge">{detectedCount}</span>}
+            <span className="grow">{p.label}</span>
+            {p.id === 'detected' && detectedCount > 0 && <span className="nav-count">{detectedCount}</span>}
           </button>
         ))}
       </nav>
 
-      <div className="sidebar-section">
-        <span className="sidebar-label">Your devices</span>
-        {state.devices.length === 0 && <span className="sidebar-empty">None yet</span>}
+      <div className="sidebar-devices">
+        <span className="muted small">Your devices</span>
+        {state.devices.length === 0 && <span className="muted">None yet</span>}
         {state.devices.map((d) => {
           const playing = state.games.find((g) => g.playingOnName === d.name);
           return (
             <div key={d.id} className="sidebar-device">
-              <span className={`dot ${playing ? 'dot-playing' : d.online ? 'dot-online' : 'dot-offline'}`} />
-              <span className="device-name-small">{d.name}</span>
-              <span className={`small ${playing ? 'amber' : 'muted'}`}>{d.isThis ? 'This PC' : playing ? 'Playing' : d.online ? 'Online' : 'Offline'}</span>
+              <span className="truncate" title={d.name}>{d.name}</span>
+              <span className={`small tone-${playing ? 'blue' : d.isThis || d.online ? 'green' : 'gray'}`}>{playing ? 'Playing' : d.isThis ? 'This PC' : d.online ? 'Online' : 'Offline'}</span>
             </div>
           );
         })}
       </div>
 
-      <div className="sidebar-footer">
-        {state.offline
-          ? <span className="chip chip-red"><span className="chip-dot" />Offline</span>
-          : <span className="muted small truncate" title={state.email}>{state.email}</span>}
+      <div className="account">
+        <span className="grow">
+          {state.offline
+            ? <span className="small tone-red">Can't reach server</span>
+            : <span className="small muted">Signed in as</span>}
+          <span className="truncate" title={state.email}>{state.email}</span>
+        </span>
         <button type="button" className="icon-btn" aria-label="Sign out" title="Sign out" onClick={() => window.samesave.signOut()}>
-          <Icon name="logout" size={16} />
+          <Icon name="logout" />
         </button>
       </div>
     </aside>

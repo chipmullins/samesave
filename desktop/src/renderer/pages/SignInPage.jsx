@@ -51,7 +51,7 @@ export default function SignInPage({ defaultApiUrl, signedOutReason, onSignedIn 
       <div className="drag-strip" aria-hidden="true" />
       <main className="signin">
         <form className="signin-card" onSubmit={submit} noValidate>
-          <div className="brand"><Wordmark size={40} textSize={22} /></div>
+          <Wordmark size={40} textSize={28} />
           <h1>{creating ? 'Create your account' : 'Sign in'}</h1>
           <p className="muted">
             {creating
@@ -84,7 +84,7 @@ export default function SignInPage({ defaultApiUrl, signedOutReason, onSignedIn 
               <input type="url" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} />
             </label>
           ) : (
-            <button type="button" className="link-btn left" onClick={() => setShowServer(true)}>Change server address</button>
+            <button type="button" className="text-btn" onClick={() => setShowServer(true)}>Change server address</button>
           )}
 
           {error && <p className="form-error" role="alert">{error}</p>}
@@ -94,7 +94,7 @@ export default function SignInPage({ defaultApiUrl, signedOutReason, onSignedIn 
 
           <p className="switch muted">
             {creating ? 'Already have an account?' : 'New to SameSave?'}{' '}
-            <button type="button" className="link-btn" onClick={switchMode}>
+            <button type="button" className="text-btn" onClick={switchMode}>
               {creating ? 'Sign in' : 'Create an account'}
             </button>
           </p>

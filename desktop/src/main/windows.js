@@ -8,12 +8,12 @@ let win = null;
 
 function createWindow(page = null) {
   win = new BrowserWindow({
-    width: 980,
-    height: 740,
+    width: 1180, // wide enough for the game grid and the details panel side by side
+    height: 780,
     minWidth: 720,
     minHeight: 520,
     show: false, // shown once the page has drawn, so there's no white flash
-    backgroundColor: '#0e0f12',
+    backgroundColor: '#1c1716',
     title: 'SameSave',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     autoHideMenuBar: true,
@@ -23,7 +23,7 @@ function createWindow(page = null) {
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: { x: 16, y: 13 } }
-      : { titleBarOverlay: { color: '#0e0f12', symbolColor: '#b4b9c4', height: 40 } }),
+      : { titleBarOverlay: { color: '#1c1716', symbolColor: '#cdbfbb', height: 40 } }),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
       // Security: the page can't touch Node.js or the file system directly.

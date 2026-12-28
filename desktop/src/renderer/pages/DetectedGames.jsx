@@ -1,6 +1,5 @@
-// "Found N games on this PC": the one-click add screen from the mockup.
+// "Found on this PC": the one-click add screen.
 import { useState } from 'react';
-import Icon from '../components/Icon.jsx';
 import LearnCard from '../components/LearnCard.jsx';
 import GameCover from '../components/GameCover.jsx';
 import { formatBytes } from '../utils/format.js';
@@ -48,7 +47,6 @@ export default function DetectedGames({ detection }) {
   };
   const visible = results.filter((r) => matches(r, filter));
   const readyKeys = results.filter((r) => r.status === 'ready' && !r.setUpHere && !r.hidden).map((r) => r.key);
-  const shown = results.filter((r) => matches(r, 'all')).length;
 
   async function add(keys) {
     setError('');
@@ -63,15 +61,15 @@ export default function DetectedGames({ detection }) {
   }
 
   return (
-    <div className="detected">
-      <div className="page-head row">
-        <div>
-          <h1>{detection.scannedAt ? `Found ${shown} ${shown === 1 ? 'game' : 'games'} on this PC` : 'Looking for games…'}</h1>
+    <div className="page">
+      <div className="page-head">
+        <div className="grow">
+          <h1>{detection.scannedAt ? 'Found on this PC' : 'Looking for games…'}</h1>
           <span className="muted">Scanned your Steam, Epic and GOG libraries{detection.scanning && '. Scanning now…'}</span>
         </div>
         <div className="row-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => window.samesave.scanForGames()} disabled={detection.scanning}>
-            <Icon name="sync" />{detection.scanning ? 'Scanning…' : 'Rescan'}
+          <button type="button" className="btn btn-secondary" onClick={() => window.samesave.scanForGames()} disabled={detection.scanning}>
+            {detection.scanning ? 'Scanning…' : 'Rescan'}
           </button>
           <button type="button" className="btn btn-primary" disabled={readyKeys.length === 0 || adding.length > 0} onClick={() => add(readyKeys)}>
             {readyKeys.length ? `Add all ${readyKeys.length} ready` : 'All ready games added'}
@@ -84,8 +82,8 @@ export default function DetectedGames({ detection }) {
 
       <div className="filters" role="group" aria-label="Filter">
         {FILTERS.filter((f) => !['online_only', 'hidden'].includes(f.id) || results.some((r) => matches(r, f.id))).map((f) => (
-          <button key={f.id} type="button" aria-pressed={filter === f.id} className={`pill ${filter === f.id ? 'is-on' : ''}`} onClick={() => setFilter(f.id)}>
-            {f.label}<span className="count">{results.filter((r) => matches(r, f.id)).length}</span>
+          <button key={f.id} type="button" aria-pressed={filter === f.id} className="filter" onClick={() => setFilter(f.id)}>
+            {f.label} ({results.filter((r) => matches(r, f.id)).length})
           </button>
         ))}
       </div>
@@ -101,33 +99,32 @@ export default function DetectedGames({ detection }) {
               <GameCover name={r.name} gameKey={r.key} variant="thumb" />
               <span className="found-info">
                 <span className="found-title">
-                  <span className="game-name">{r.name}</span>
-                  <span className="store">{STORE[r.store] || r.store}</span>
+                  <span className="game-name display">{r.name}</span>
+                  <span className="muted small">{STORE[r.store] || r.store}</span>
                 </span>
-                <span className="mono small">{r.saveFolder || r.installDir}</span>
+                <span className="found-path muted small">{r.saveFolder || r.installDir}{r.saveFolder && r.sizeBytes != null && ` (${formatBytes(r.sizeBytes)})`}</span>
                 {r.otherLocations > 0 && <span className="muted small">Also saves in {r.otherLocations} other place{r.otherLocations > 1 ? 's' : ''}; using the most recent</span>}
               </span>
-              <span className="found-size muted small">{r.saveFolder && r.sizeBytes != null ? formatBytes(r.sizeBytes) : ''}</span>
               <span className="found-action">
-                {s.kind === 'done' && <span className="chip chip-green"><span className="chip-dot" />{s.text}</span>}
+                {s.kind === 'done' && <span className="status tone-green">{s.text}</span>}
                 {s.kind === 'ready' && (
                   <>
-                    {s.text && <span className="muted small">{s.text}</span>}
-                    <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => add([r.key])}>
+                    {s.text && <span className="muted">{s.text}</span>}
+                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => add([r.key])}>
                       {busy ? 'Adding…' : r.inLibrary ? 'Set up' : 'Add'}
                     </button>
                   </>
                 )}
                 {s.kind === 'steam' && (
-                  <span className="stack-right">
-                    <span className="steam-note">{s.text}</span>
-                    {r.saveFolder && <button type="button" className="link-btn quiet" disabled={busy} onClick={() => add([r.key])}>Add anyway</button>}
-                  </span>
+                  <>
+                    <span className="status tone-blue">{s.text}</span>
+                    {r.saveFolder && <button type="button" className="text-btn" disabled={busy} onClick={() => add([r.key])}>Add anyway</button>}
+                  </>
                 )}
-                {s.kind === 'hand' && <span className="hand-note">{s.text}</span>}
-                {s.kind === 'online' && <span className="online-note">{s.text}</span>}
+                {s.kind === 'hand' && <span className="status tone-yellow">{s.text}</span>}
+                {s.kind === 'online' && <span className="muted">{s.text}</span>}
                 {!r.setUpHere && (
-                  <button type="button" className="link-btn quiet" onClick={() => window.samesave.hideDetected(r.key, !r.hidden)}
+                  <button type="button" className="text-btn" onClick={() => window.samesave.hideDetected(r.key, !r.hidden)}
                     aria-label={`${r.hidden ? 'Show' : 'Hide'} ${r.name}`}>
                     {r.hidden ? 'Show' : 'Hide'}
                   </button>
@@ -140,7 +137,7 @@ export default function DetectedGames({ detection }) {
 
       <LearnCard learn={detection.learn} />
 
-      <p className="muted small attribution">
+      <p className="muted small">
         Save locations come from the Ludusavi Manifest, built from PCGamingWiki, used under CC BY-NC-SA 3.0.
       </p>
     </div>

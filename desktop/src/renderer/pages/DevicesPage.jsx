@@ -2,7 +2,7 @@
 // its access right away: the next time it checks in (within a minute if it's
 // on), it's signed out. Its games and saves stay on that PC.
 import { useState } from 'react';
-import Icon from '../components/Icon.jsx';
+import DeviceArt from '../components/DeviceArt.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import { timeAgo } from '../utils/format.js';
 
@@ -14,7 +14,7 @@ export default function DevicesPage({ state }) {
   return (
     <div className="page narrow">
       <header className="page-head">
-        <div>
+        <div className="grow">
           <h1>Devices</h1>
           <span className="muted">Computers signed in to SameSave. Sign in on another PC to add it. Lost a PC or sold one? Sign it out here.</span>
         </div>
@@ -24,16 +24,16 @@ export default function DevicesPage({ state }) {
           const playing = state.games.find((g) => g.playingOnName === d.name);
           return (
             <li key={d.id} className="panel device-row">
-              <span className="device-icon"><Icon name="monitor" size={22} /></span>
+              <DeviceArt platform={d.platform} status={playing ? 'playing' : d.online ? 'online' : 'offline'} />
               <span className="grow">
-                <span className="device-title">{d.name}{d.isThis && <span className="tag tag-red">This PC</span>}</span>
-                <span className="muted small">{PLATFORM[d.platform] || d.platform} · last seen {d.isThis ? 'now' : timeAgo(d.lastSeenAt)}</span>
+                <span className="display">{d.name}</span>
+                <span className="muted">{PLATFORM[d.platform] || d.platform}, {d.isThis ? 'this PC' : `last seen ${timeAgo(d.lastSeenAt)}`}</span>
               </span>
               {playing
-                ? <span className="chip chip-amber"><span className="chip-dot" />Playing {playing.name}</span>
-                : <span className={`chip ${d.online ? 'chip-green' : 'chip-gray'}`}><span className="chip-dot" />{d.online ? 'Online' : 'Offline'}</span>}
+                ? <span className="status tone-blue">Playing {playing.name}</span>
+                : <span className={`status tone-${d.online ? 'green' : 'gray'}`}>{d.online ? 'Online' : 'Offline'}</span>}
               {!d.isThis && (
-                <button type="button" className="btn btn-ghost btn-small" onClick={() => setSigningOut(d)}>Sign out</button>
+                <button type="button" className="btn btn-secondary" aria-label={`Sign out ${d.name}`} onClick={() => setSigningOut(d)}>Sign out</button>
               )}
             </li>
           );

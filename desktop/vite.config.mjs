@@ -13,5 +13,6 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL('./dist/renderer', import.meta.url)),
     emptyOutDir: true,
+    assetsInlineLimit: 0, // keep fonts as files: the page's security policy blocks inlined ones
   },
 });

@@ -1,5 +1,5 @@
 // A small "are you sure?" dialog. Runs onConfirm and shows its error, if any,
-// instead of closing. Pass children for extra content (like a checkbox).
+// instead of closing. Pass children for extra content (like Choice blocks).
 import { useEffect, useRef, useState } from 'react';
 
 const clean = (err) => err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -26,13 +26,13 @@ export default function ConfirmDialog({ title, confirmLabel, busyLabel = 'Workin
   }
 
   return (
-    <dialog ref={ref} className="dialog dialog-small" aria-labelledby="confirm-title"
+    <dialog ref={ref} className="dialog" aria-labelledby="confirm-title"
       onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
       <h2 id="confirm-title">{title}</h2>
       {children}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions end">
-        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancel</button>
+      <div className="dialog-foot">
+        <button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>Cancel</button>
         <button type="button" className="btn btn-primary" onClick={confirm} disabled={busy}>{busy ? busyLabel : confirmLabel}</button>
       </div>
     </dialog>

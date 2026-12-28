@@ -1,0 +1,5 @@
+/* Outfit for headings and names, DM Sans for everything else. The font files are
+   copied into the build, so nothing is downloaded while the app runs. */
+@import '@fontsource/outfit/latin-700.css';
+@import '@fontsource/outfit/latin-ext-700.css';
+@import '@fontsource-variable/dm-sans/opsz.css';
